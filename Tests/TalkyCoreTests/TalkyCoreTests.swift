@@ -180,6 +180,8 @@ final class ConfigTests: XCTestCase {
         if case .rejected = KeyCheck.interpret(status: 401, body: Data()) {} else { XCTFail("401 rejects the key") }
         let forbidden = Data(#"{"type":"error","error":{"type":"permission_error","message":"Key disabled"}}"#.utf8)
         XCTAssertEqual(KeyCheck.interpret(status: 403, body: forbidden), .rejected("Anthropic didn't accept this key: Key disabled"))
+        XCTAssertEqual(KeyCheck.interpret(status: 403, body: forbidden, server: "The proxy"),
+                       .rejected("The proxy didn't accept this key: Key disabled"))
         // Busy or down: the key may be good, so Talky keeps it.
         for status in [429, 500, 529] {
             if case .unreachable = KeyCheck.interpret(status: status, body: Data()) {} else { XCTFail("\(status) is not a verdict on the key") }
@@ -273,6 +275,33 @@ final class EnvWriteTests: XCTestCase {
         try "ANTHROPIC_BASE_URL=https://llm-proxy.example.dev/\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
         XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString,
                        "https://llm-proxy.example.dev/v1/messages")
+    }
+}
+
+@MainActor
+final class ProxyAddressTests: XCTestCase {
+    func testAddressIsSavedOnlyWhenValid() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        setenv("TALKY_CONFIG_DIR", dir.path, 1)
+        defer { unsetenv("TALKY_CONFIG_DIR"); try? FileManager.default.removeItem(at: dir) }
+        try "".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+
+        let entry = AnthropicKeyEntry()
+        entry.addressDraft = "llm-proxy.example.dev"
+        entry.commitAddress()
+        XCTAssertNotNil(entry.addressProblem)
+        XCTAssertFalse(AnthropicClient.usesProxy, "a bad address is not saved")
+
+        entry.addressDraft = " https://llm-proxy.example.dev "
+        entry.commitAddress()
+        XCTAssertNil(entry.addressProblem)
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString, "https://llm-proxy.example.dev/v1/messages")
+
+        entry.addressDraft = ""
+        entry.commitAddress()
+        XCTAssertFalse(AnthropicClient.usesProxy, "an empty field goes back to Anthropic")
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString, "https://api.anthropic.com/v1/messages")
     }
 }
 

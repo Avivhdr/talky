@@ -27,8 +27,12 @@ public final class AnthropicClient: Sendable {
 
     public static let defaultBaseURL = "https://api.anthropic.com"
 
-    /// ANTHROPIC_BASE_URL points Talky at a proxy that speaks the Claude API, like the SDKs do.
-    public static var baseURL: String { Env.value("ANTHROPIC_BASE_URL") ?? defaultBaseURL }
+    /// The .env key for the proxy address in Settings. Same name the Anthropic SDKs read.
+    public static let baseURLKey = "ANTHROPIC_BASE_URL"
+
+    /// A proxy that speaks the Claude API, or Anthropic itself when no proxy address is set.
+    public static var baseURL: String { Env.fileValue(baseURLKey) ?? defaultBaseURL }
+    public static var usesProxy: Bool { Env.fileValue(baseURLKey) != nil }
 
     /// `path` (such as "/v1/messages") under `base`. Nil when `base` isn't an http(s) URL.
     public static func endpoint(_ path: String, base: String = baseURL) -> URL? {
@@ -63,7 +67,7 @@ public final class AnthropicClient: Sendable {
         }
 
         guard let url = Self.endpoint("/v1/messages") else {
-            throw TalkyError("ANTHROPIC_BASE_URL in ~/.config/talky/.env isn't a valid URL")
+            throw TalkyError("The proxy address in Settings isn't valid")
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

@@ -198,7 +198,8 @@ struct GeneralTab: View {
         let hasKey = AnthropicClient.apiKey != nil
         let on = hasKey && store.config.llm.enabled
         return SettingsGroup("Claude", footer: "Pipes send the transcript to Anthropic to rewrite it, never your audio. "
-                                 + "Without a key, Talky types exactly what you said. The key stays on this Mac in ~/.config/talky/.env.") {
+                                 + "Without a key, Talky types exactly what you said. The key stays on this Mac in ~/.config/talky/.env. "
+                                 + "Fill in Proxy address only if your company gave you one, with its own key.") {
             SettingsRow("Anthropic API key") {
                 AnthropicKeyField(entry: anthropicKey).frame(maxWidth: 420)
             }
@@ -207,6 +208,19 @@ struct GeneralTab: View {
                 AnthropicKeyStatus(entry: anthropicKey).frame(maxWidth: 420)
             }
             .padding(.bottom, 10)
+            Divider()
+            SettingsRow("Proxy address") {
+                ProxyAddressField(entry: anthropicKey).frame(maxWidth: 420)
+            }
+            if let problem = anthropicKey.addressProblem {
+                HStack {
+                    Spacer(minLength: 16)
+                    Label(problem, systemImage: "xmark.circle.fill")
+                        .font(.caption).foregroundStyle(.red)
+                        .frame(maxWidth: 420, alignment: .leading)
+                }
+                .padding(.bottom, 10)
+            }
             Divider()
             SettingsRow("Rewrite dictation with pipes") {
                 Toggle("Rewrite dictation with pipes", isOn: $store.config.llm.enabled)
@@ -352,6 +366,22 @@ struct AnthropicKeyField: View {
     }
 }
 
+/// The proxy address, saved when the field loses focus or on Return. Empty means Anthropic.
+struct ProxyAddressField: View {
+    @ObservedObject var entry: AnthropicKeyEntry
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Proxy address", text: $entry.addressDraft, prompt: Text("Leave empty to use Anthropic"))
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .focused($focused)
+            .onSubmit { entry.commitAddress() }
+            .onChange(of: focused) { _, isFocused in if !isFocused { entry.commitAddress() } }
+            .onDisappear { entry.commitAddress() }
+    }
+}
+
 /// What Anthropic said about the key, or where to get one.
 struct AnthropicKeyStatus: View {
     static let consoleURL = URL(string: "https://console.anthropic.com/settings/keys")!
@@ -359,6 +389,9 @@ struct AnthropicKeyStatus: View {
     @ObservedObject var entry: AnthropicKeyEntry
     var secondary: Color = .secondary
     var link: Color = .accentColor
+
+    /// Who tests the key. Read when the caption redraws, which a new status or address causes.
+    private var server: String { AnthropicClient.usesProxy ? "the proxy" : "Anthropic" }
 
     var body: some View {
         Group {
@@ -369,11 +402,11 @@ struct AnthropicKeyStatus: View {
                 }
                 .tint(link)
             case .untested:
-                Text("Talky saves the key after Anthropic accepts it.").foregroundStyle(secondary)
+                Text("Talky saves the key after \(server) accepts it.").foregroundStyle(secondary)
             case .testing:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Testing the key with Anthropic…")
+                    Text("Testing the key with \(server)…")
                 }
                 .foregroundStyle(secondary)
             case .works:
@@ -382,7 +415,7 @@ struct AnthropicKeyStatus: View {
                 Label(message, systemImage: "xmark.circle.fill").foregroundStyle(.red)
             case .unreachable(let reason):
                 let reason = reason.hasSuffix(".") ? String(reason.dropLast()) : reason
-                Label("Talky couldn't reach Anthropic to test the key (\(reason)). Talky saved the key anyway.",
+                Label("Talky couldn't reach \(server) to test the key (\(reason)). Talky saved the key anyway.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }

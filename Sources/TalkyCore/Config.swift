@@ -50,10 +50,20 @@ public enum Env {
     }
 
     public static func value(_ key: String) -> String? {
-        let file = (try? String(contentsOf: Paths.envFile, encoding: .utf8)).map(parse) ?? [:]
-        let v = file[key] ?? ProcessInfo.processInfo.environment[key]
+        let v = fileValues()[key] ?? ProcessInfo.processInfo.environment[key]
         guard let v, !v.isEmpty else { return nil }
         return v
+    }
+
+    /// Only what the .env file says, for settings the app writes, so clearing one in Settings
+    /// isn't undone by a variable in the shell that launched Talky.
+    public static func fileValue(_ key: String) -> String? {
+        guard let v = fileValues()[key], !v.isEmpty else { return nil }
+        return v
+    }
+
+    private static func fileValues() -> [String: String] {
+        (try? String(contentsOf: Paths.envFile, encoding: .utf8)).map(parse) ?? [:]
     }
 
     /// Writes or removes one key in the .env file and keeps every other line as it was.

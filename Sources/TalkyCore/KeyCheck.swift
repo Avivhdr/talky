@@ -11,34 +11,36 @@ public enum KeyCheck {
     }
 
     /// Turns an HTTP status and body into a verdict with a sentence the user can read.
-    public static func interpret(status: Int, body: Data) -> Verdict {
+    /// `server` names who answered: Anthropic, or "The proxy" when a proxy address is set.
+    public static func interpret(status: Int, body: Data, server: String = "Anthropic") -> Verdict {
         switch status {
         case 200:
             return .works
         case 401:
-            return .rejected("Anthropic didn't accept this key. Check that you copied all of it.")
+            return .rejected("\(server) didn't accept this key. Check that you copied all of it.")
         case 408, 429, 500...:
-            return .unreachable("Anthropic answered HTTP \(status)")
+            return .unreachable("\(server) answered HTTP \(status)")
         default:
             let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
             let message = ((json?["error"] as? [String: Any])?["message"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let message, !message.isEmpty { return .rejected("Anthropic didn't accept this key: \(message)") }
-            return .rejected("Anthropic didn't accept this key (HTTP \(status)).")
+            if let message, !message.isEmpty { return .rejected("\(server) didn't accept this key: \(message)") }
+            return .rejected("\(server) didn't accept this key (HTTP \(status)).")
         }
     }
 
     public static func verify(_ key: String) async -> Verdict {
         guard let url = AnthropicClient.endpoint("/v1/models?limit=1") else {
-            return .rejected("ANTHROPIC_BASE_URL in ~/.config/talky/.env isn't a valid URL.")
+            return .rejected("The proxy address isn't valid. Fix it in Settings.")
         }
+        let server = AnthropicClient.usesProxy ? "The proxy" : "Anthropic"
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(key, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            return interpret(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+            return interpret(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data, server: server)
         } catch {
             return .unreachable(error.localizedDescription)
         }
@@ -62,6 +64,10 @@ final class AnthropicKeyEntry: ObservableObject {
         didSet { if draft != oldValue { edited() } }
     }
     @Published private(set) var status: Status
+    /// The proxy address field. Empty means Anthropic itself.
+    @Published var addressDraft: String
+    /// Why the typed address wasn't saved, or nil.
+    @Published private(set) var addressProblem: String?
     private var testID = 0
     private var onWorks: (() -> Void)?
 
@@ -69,6 +75,24 @@ final class AnthropicKeyEntry: ObservableObject {
         let saved = AnthropicClient.apiKey ?? ""
         draft = saved
         status = saved.isEmpty ? .empty : .untested
+        addressDraft = Env.fileValue(AnthropicClient.baseURLKey) ?? ""
+    }
+
+    /// Saves the typed proxy address and tests the key against it. Runs when the field loses focus or on Return.
+    func commitAddress() {
+        let address = addressDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !address.isEmpty, AnthropicClient.endpoint("/v1/messages", base: address) == nil {
+            addressProblem = "Use the full address, starting with https://"
+            return
+        }
+        addressProblem = nil
+        guard address != (Env.fileValue(AnthropicClient.baseURLKey) ?? "") else { return }
+        Env.set(AnthropicClient.baseURLKey, address)
+        // A verdict from the old address no longer counts.
+        guard !key.isEmpty else { return }
+        testID += 1
+        status = .untested
+        test()
     }
 
     var key: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
