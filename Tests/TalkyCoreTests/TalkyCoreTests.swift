@@ -263,6 +263,28 @@ final class EnvWriteTests: XCTestCase {
         XCTAssertNil(Env.value("ANTHROPIC_API_KEY"))
         XCTAssertEqual(Env.value("FIRST_KEY"), "new")
     }
+
+    func testBaseURLComesFromEnvFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        setenv("TALKY_CONFIG_DIR", dir.path, 1)
+        defer { unsetenv("TALKY_CONFIG_DIR"); try? FileManager.default.removeItem(at: dir) }
+
+        try "ANTHROPIC_BASE_URL=https://llm-proxy.example.dev/\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString,
+                       "https://llm-proxy.example.dev/v1/messages")
+    }
+}
+
+final class EndpointTests: XCTestCase {
+    func testEndpointUnderBase() {
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages", base: AnthropicClient.defaultBaseURL)?.absoluteString,
+                       "https://api.anthropic.com/v1/messages")
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/models?limit=1", base: " https://proxy.example.dev// ")?.absoluteString,
+                       "https://proxy.example.dev/v1/models?limit=1")
+        XCTAssertNil(AnthropicClient.endpoint("/v1/messages", base: "llm-proxy.example.dev"), "a base needs a scheme")
+        XCTAssertNil(AnthropicClient.endpoint("/v1/messages", base: "ftp://proxy.example.dev"))
+    }
 }
 
 final class FittingTextHeightTests: XCTestCase {

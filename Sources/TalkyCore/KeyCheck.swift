@@ -29,7 +29,10 @@ public enum KeyCheck {
     }
 
     public static func verify(_ key: String) async -> Verdict {
-        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!)
+        guard let url = AnthropicClient.endpoint("/v1/models?limit=1") else {
+            return .rejected("ANTHROPIC_BASE_URL in ~/.config/talky/.env isn't a valid URL.")
+        }
+        var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(key, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
