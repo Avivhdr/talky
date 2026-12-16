@@ -42,6 +42,8 @@ On first launch a short setup window walks through:
 
 When you finish, Settings opens on Pipes, where you can write your own. The key can be added or changed later in Settings. Talky saves it to `~/.config/talky/.env` after Anthropic accepts it.
 
+To go through a proxy that speaks the Claude API, add `ANTHROPIC_BASE_URL=https://your-proxy` to that file before you paste the key. Talky then sends the key check and every request to `<base>/v1/...` instead of `https://api.anthropic.com`. Pick a model the proxy serves.
+
 ### Build from source
 
 Requirements: macOS 14 or later, Xcode command line tools (`xcode-select --install`). The app icon needs Xcode 26 or later; without it, `build-app.sh` builds Talky with no icon.
@@ -98,7 +100,7 @@ config.json     settings, including hotkeys (created with defaults on first laun
 pipes.json      your pipes and which one is the default
 snippets.json   the text of each dictation (newest 200)
 snippets/       the recordings, as wav files
-.env            the Anthropic API key
+.env            the Anthropic API key, and ANTHROPIC_BASE_URL for a proxy
 models/         the Whisper speech model (Talky downloads it)
 ```
 

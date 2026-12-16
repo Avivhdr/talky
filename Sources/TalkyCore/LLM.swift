@@ -25,6 +25,20 @@ public final class AnthropicClient: Sendable {
 
     public static var apiKey: String? { Env.value("ANTHROPIC_API_KEY") }
 
+    public static let defaultBaseURL = "https://api.anthropic.com"
+
+    /// ANTHROPIC_BASE_URL points Talky at a proxy that speaks the Claude API, like the SDKs do.
+    public static var baseURL: String { Env.value("ANTHROPIC_BASE_URL") ?? defaultBaseURL }
+
+    /// `path` (such as "/v1/messages") under `base`. Nil when `base` isn't an http(s) URL.
+    public static func endpoint(_ path: String, base: String = baseURL) -> URL? {
+        var root = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        while root.hasSuffix("/") { root.removeLast() }
+        guard let url = URL(string: root + path), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host != nil else { return nil }
+        return url
+    }
+
     public func transform(text: String, instructions: String, config: Config.LLM) async throws -> String {
         guard let key = Self.apiKey else {
             throw TalkyError("No ANTHROPIC_API_KEY in ~/.config/talky/.env")
@@ -48,7 +62,10 @@ public final class AnthropicClient: Sendable {
             betas.append("server-side-fallback-2026-07-01")
         }
 
-        var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+        guard let url = Self.endpoint("/v1/messages") else {
+            throw TalkyError("ANTHROPIC_BASE_URL in ~/.config/talky/.env isn't a valid URL")
+        }
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = config.timeoutSeconds
         req.setValue("application/json", forHTTPHeaderField: "content-type")
