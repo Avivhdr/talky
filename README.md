@@ -42,7 +42,7 @@ On first launch a short setup window walks through:
 
 When you finish, Settings opens on Pipes, where you can write your own. The key can be added or changed later in Settings. Talky saves it to `~/.config/talky/.env` after Anthropic accepts it.
 
-To go through a proxy that speaks the Claude API, add `ANTHROPIC_BASE_URL=https://your-proxy` to that file before you paste the key. Talky then sends the key check and every request to `<base>/v1/...` instead of `https://api.anthropic.com`. Pick a model the proxy serves.
+If your company gives you a proxy for the Claude API with its own key, enter its address in Settings under Claude, Proxy address. Talky then tests the key and sends every pipe to that address instead of `https://api.anthropic.com`, and saves it as `ANTHROPIC_BASE_URL` in the same file. Pick a model the proxy serves. Leave the field empty to use Anthropic.
 
 ### Build from source
 
