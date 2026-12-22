@@ -24,7 +24,7 @@ No accounts and no telemetry. Talky is free and open source, under the [MIT Lice
 
 The pill at the bottom of the screen you are typing on shows that the mic is live, which mode you're in (Listening, Hands-free, Instruction), the input level and elapsed time.
 
-Every dictation is kept in Settings, under Saved dictations. Tap right `⌃` to open that page. You can change the key in Settings, under General. Each row has the recording, the words, and, when a pipe ran, what the pipe wrote. Copy the text from there if the cursor was not in a text field.
+Every dictation is kept in Settings, under Saved dictations. Tap right `⌃`, or choose Saved Dictations in the menu bar menu, to open that page. You can change the key in Settings, under General. Each row has the recording, the words, and, when a pipe ran, what the pipe wrote. Copy the text from there if the cursor was not in a text field.
 
 Talky pastes through the clipboard. Settings, General, Copy to clipboard decides what stays there afterwards. Always (the default) leaves the result on the clipboard. Only if not pasted puts back what you had copied when the app took the paste, and leaves the result when nothing did, so you can paste it by hand. Talky knows because the app reads the text from the clipboard only when it pastes, so this works in every app. Talky keeps the latest 200. The sound and the text stay on your Mac.
 
@@ -40,22 +40,22 @@ On first launch a short setup window walks through:
 4. **Try dictation.** Hold `fn` and dictate into a box in the setup window.
 5. **Try a pipe on your text**, with a key only. A box starts with a draft message, already selected. Tap right `⌥`, pick a pipe, and Claude rewrites the draft in place.
 
-When you finish, Settings opens on Pipes, where you can write your own. The key can be added or changed later in Settings. Talky saves it to `~/.config/talky/.env` after Anthropic accepts it.
+When you finish, Settings opens on Pipes, where you can write your own. Or click Describe a pipe, say in your own words what it should do, and Claude writes four versions and a sample text. Talky runs each version on the sample, side by side, and you keep the one you like. The key can be added or changed later in Settings. Talky saves it in the macOS Keychain after Anthropic accepts it, reads it once at launch and keeps it in memory. Only Talky can read it there without asking you.
 
-If your company gives you a proxy for the Claude API with its own key, enter its address in Settings under Claude, Proxy address. Talky then tests the key and sends every pipe to that address instead of `https://api.anthropic.com`, and saves it as `ANTHROPIC_BASE_URL` in the same file. Pick a model the proxy serves. Leave the field empty to use Anthropic.
+Most people don't need this, so leave it empty: you need only an Anthropic API key. A proxy is a server that some companies run, so that requests to Claude go through their own system. You can't set one up in Talky. If your company gives you a proxy for the Claude API with its own key, enter its address in Settings under Claude, Proxy address, and click Save (Return and Test Key save it too). Talky then tests the key and sends every pipe to that address instead of `https://api.anthropic.com`, and saves the address as `llm.proxyAddress` in `config.json`. Pick a model the proxy serves. Leave the field empty to use Anthropic.
 
 ### Build from source
 
 Requirements: macOS 14 or later, Xcode command line tools (`xcode-select --install`). The app icon needs Xcode 26 or later; without it, `build-app.sh` builds Talky with no icon.
 
 ```bash
-# Build, copy to /Applications, link .env into ~/.config/talky, launch
+# Build, copy to /Applications, launch
 scripts/install.sh
 ```
 
 SwiftPM downloads the prebuilt whisper.cpp framework on the first build, and `build-app.sh` copies it into the app. `build-app.sh` also compiles the app icon, `Resources/AppIcon.icon`, with `actool`. It is an Icon Composer document: open it in Icon Composer (it comes with Xcode) to change it.
 
-`install.sh` symlinks the repo's `.env` to `~/.config/talky/.env` if that file doesn't exist yet. To just build without installing: `scripts/build-app.sh` produces `build/Talky.app`. Source builds have no auto-updates unless you set `TALKY_FEED_URL`.
+Add the Anthropic key in Settings after the first launch. To just build without installing: `scripts/build-app.sh` produces `build/Talky.app`. Source builds have no auto-updates unless you set `TALKY_FEED_URL`.
 
 ### Uninstall
 
@@ -93,14 +93,13 @@ To sign with a different identity, set `TALKY_SIGN_IDENTITY`.
 
 ## Configuration
 
-Everything lives in `~/.config/talky/`:
+Everything except the Anthropic API key lives in `~/.config/talky/`. The key is in the macOS Keychain, under "Talky: Anthropic API key". Talky 0.8 and earlier kept the key and the proxy address in `~/.config/talky/.env`. The first launch of a newer version moves them out, and deletes the file when nothing else is in it. If the file is a symlink, Talky copies from it and leaves it as it is.
 
 ```
 config.json     settings, including hotkeys (created with defaults on first launch)
 pipes.json      your pipes and which one is the default
 snippets.json   the text of each dictation (newest 200)
 snippets/       the recordings, as wav files
-.env            the Anthropic API key, and ANTHROPIC_BASE_URL for a proxy
 models/         the Whisper speech model (Talky downloads it)
 ```
 
@@ -123,7 +122,8 @@ Talky watches the folder, so saving `config.json`, `pipes.json` or `snippets.jso
     "enabled": true,                  // false: always paste the raw transcript
     "model": "claude-haiku-4-5-20251001",
     "effort": "low",
-    "timeoutSeconds": 30
+    "timeoutSeconds": 30,
+    "proxyAddress": ""                // a company proxy of the Claude API. "" means Anthropic
   },
   "clipboard": {
     "copyResult": "always",           // "always": the result stays on the clipboard. "whenNotPasted": put back
@@ -158,6 +158,8 @@ The default is `large-v3-turbo-q5_0`, Whisper large-v3 turbo quantized to 574 MB
 
 Pipes run on `claude-haiku-4-5-20251001`, chosen in Settings, then Claude. Every dictation waits on this call: Haiku takes about 0.7 s for a sentence, Opus 5.5 about 3 s. Sonnet and Opus give better rewrites for the Formal and Bullets pipes, but cleanup doesn't need them.
 
+The Model menu shows only the Claude models that your key can use. Talky asks Anthropic, or your proxy, for its list (`GET /v1/models`) when Settings opens and after a key test passes, and shows the two newest versions of Haiku, Sonnet and Opus from it. Without a list, the menu shows Haiku 5.5, Haiku 4.5, Sonnet 5.5 and Opus 5.5. When the saved model is not in the list, Settings shows an orange warning: every pipe would fail, and Talky would paste what you said.
+
 ## Pipes
 
 A pipe is a named prompt that transforms text. Talky ships with three:
@@ -186,7 +188,7 @@ Every pipe runs inside a fixed wrapper prompt that tells Claude to return only t
 
 ```bash
 swift build          # debug build
-swift test           # unit tests: hotkey parsing and recording, config merging, .env parsing, transcript cleanup
+swift test           # unit tests: hotkey parsing and recording, config merging, the key store and the move from .env, transcript cleanup
 scripts/build-app.sh # release .app bundle
 ```
 
@@ -203,9 +205,11 @@ Sources/TalkyCore/
   Audio.swift          mic capture at 16 kHz mono
   Transcription.swift  whisper.cpp in-process, speech model download
   LLM.swift            Claude Messages API
+  ModelList.swift      the models a key can use, and the Model menu
   TextIO.swift         paste, clipboard snapshot/restore, selected text, permissions
   Pill.swift           floating pill, pipe chips, transform picker
   Settings.swift       settings window: General, and Pipes (edit and test together)
+  PipeWriter.swift     Describe a pipe: Claude writes four versions to compare
   HotkeyField.swift    the Settings field that records a new hotkey
   Onboarding.swift     first-run window: speech model, permissions, pipes, a try
   Distribution.swift   Sparkle updater, uninstall

@@ -266,42 +266,111 @@ final class EnvWriteTests: XCTestCase {
         XCTAssertEqual(Env.value("FIRST_KEY"), "new")
     }
 
-    func testBaseURLComesFromEnvFile() throws {
+    func testEnvSetWithNilRemovesTheLine() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         setenv("TALKY_CONFIG_DIR", dir.path, 1)
         defer { unsetenv("TALKY_CONFIG_DIR"); try? FileManager.default.removeItem(at: dir) }
 
-        try "ANTHROPIC_BASE_URL=https://llm-proxy.example.dev/\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
-        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString,
-                       "https://llm-proxy.example.dev/v1/messages")
+        try "A=1\nexport B=2\nC=3\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        Env.set("B", nil)
+        XCTAssertEqual(try String(contentsOf: Paths.envFile, encoding: .utf8), "A=1\nC=3\n")
     }
 }
 
+/// Every test here uses a temporary config folder, a memory key store and its own UserDefaults,
+/// so none of them touches the real Keychain or settings.
 @MainActor
-final class ProxyAddressTests: XCTestCase {
-    func testAddressIsSavedOnlyWhenValid() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+final class KeyStorageTests: XCTestCase {
+    var dir: URL!
+    var defaults: UserDefaults!
+    var suite: String!
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         setenv("TALKY_CONFIG_DIR", dir.path, 1)
-        defer { unsetenv("TALKY_CONFIG_DIR"); try? FileManager.default.removeItem(at: dir) }
-        try "".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        APIKey.storage = MemoryKeyStorage()
+        suite = "talky-tests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
 
+    override func tearDown() async throws {
+        unsetenv("TALKY_CONFIG_DIR")
+        try? FileManager.default.removeItem(at: dir)
+        defaults.removePersistentDomain(forName: suite)
+        APIKey.storage = MemoryKeyStorage()
+    }
+
+    func testKeyIsReadOnceAndKeptInMemory() {
+        let storage = MemoryKeyStorage("sk-ant-one")
+        APIKey.storage = storage
+        XCTAssertEqual(APIKey.current, "sk-ant-one")
+        storage.value = "changed behind Talky's back"
+        XCTAssertEqual(APIKey.current, "sk-ant-one", "the copy in memory answers")
+        APIKey.set("  sk-ant-two ")
+        XCTAssertEqual(storage.value, "sk-ant-two")
+        XCTAssertEqual(APIKey.current, "sk-ant-two")
+        APIKey.set("")
+        XCTAssertNil(storage.value, "an empty key deletes it")
+        XCTAssertNil(APIKey.current)
+    }
+
+    func testMoveFromEnvFile() throws {
+        try "# mine\nANTHROPIC_API_KEY=sk-ant-old\nANTHROPIC_BASE_URL=https://proxy.example.dev\nOTHER=1\n"
+            .write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        let config = ConfigStore()
+        LegacyEnvFile.migrate(config: config, defaults: defaults)
+
+        XCTAssertEqual(APIKey.current, "sk-ant-old")
+        XCTAssertEqual(config.config.llm.proxyAddress, "https://proxy.example.dev")
+        XCTAssertEqual(try String(contentsOf: Paths.envFile, encoding: .utf8), "# mine\nOTHER=1\n", "other lines stay")
+
+        // A key the user clears later doesn't come back from an old file.
+        APIKey.set(nil)
+        try "ANTHROPIC_API_KEY=sk-ant-again\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        LegacyEnvFile.migrate(config: config, defaults: defaults)
+        XCTAssertNil(APIKey.current)
+    }
+
+    func testMoveDeletesAFileWithNothingElse() throws {
+        try "ANTHROPIC_API_KEY=sk-ant-old\n".write(to: Paths.envFile, atomically: true, encoding: .utf8)
+        LegacyEnvFile.migrate(config: ConfigStore(), defaults: defaults)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Paths.envFile.path))
+    }
+
+    func testMoveNeverWritesThroughALink() throws {
+        let target = dir.appendingPathComponent("repo.env")
+        let text = "ANTHROPIC_API_KEY=sk-ant-repo\n"
+        try text.write(to: target, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: Paths.envFile, withDestinationURL: target)
+        LegacyEnvFile.migrate(config: ConfigStore(), defaults: defaults)
+        XCTAssertEqual(APIKey.current, "sk-ant-repo")
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), text, "a linked file stays as it was")
+    }
+
+    func testProxyAddressIsSavedOnlyWhenValid() {
+        let config = ConfigStore()
         let entry = AnthropicKeyEntry()
+        entry.attach(config)
+
         entry.addressDraft = "llm-proxy.example.dev"
         entry.commitAddress()
         XCTAssertNotNil(entry.addressProblem)
-        XCTAssertFalse(AnthropicClient.usesProxy, "a bad address is not saved")
+        XCTAssertFalse(entry.usesProxy, "a bad address is not saved")
 
         entry.addressDraft = " https://llm-proxy.example.dev "
         entry.commitAddress()
         XCTAssertNil(entry.addressProblem)
-        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString, "https://llm-proxy.example.dev/v1/messages")
+        XCTAssertEqual(config.config.llm.proxyAddress, "https://llm-proxy.example.dev")
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages", base: AnthropicClient.base(config.config.llm.proxyAddress))?
+            .absoluteString, "https://llm-proxy.example.dev/v1/messages")
 
         entry.addressDraft = ""
         entry.commitAddress()
-        XCTAssertFalse(AnthropicClient.usesProxy, "an empty field goes back to Anthropic")
-        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages")?.absoluteString, "https://api.anthropic.com/v1/messages")
+        XCTAssertFalse(entry.usesProxy, "an empty field goes back to Anthropic")
+        XCTAssertEqual(AnthropicClient.endpoint("/v1/messages", base: AnthropicClient.base(""))?.absoluteString,
+                       "https://api.anthropic.com/v1/messages")
     }
 }
 
@@ -441,5 +510,95 @@ final class PillScreenTests: XCTestCase {
     func testWindowOffEveryScreen() {
         XCTAssertNil(PillController.screenIndex(containing: CGRect(x: -2000, y: 100, width: 800, height: 600), in: screens))
         XCTAssertNil(PillController.screenIndex(containing: .zero, in: []))
+    }
+}
+
+final class PipeWriterTests: XCTestCase {
+    func testParsesPlainJSON() throws {
+        let reply = """
+        {"sampleText": " um so tell dana the demo moved ", "pipes": [
+          {"name": "Slack", "approach": "Short and friendly.", "prompt": "Rewrite as a Slack reply."},
+          {"name": "", "approach": "", "prompt": "Rewrite as a formal note."}
+        ]}
+        """
+        let drafts = try PipeWriter.parse(reply)
+        XCTAssertEqual(drafts.sampleText, "um so tell dana the demo moved")
+        XCTAssertEqual(drafts.pipes.map(\.name), ["Slack", "Pipe 2"], "an empty name gets a placeholder")
+        XCTAssertNotEqual(drafts.pipes[0].id, drafts.pipes[1].id)
+    }
+
+    func testFindsJSONInsideAFence() throws {
+        let reply = "Here you go:\n```json\n{\"sampleText\": \"hi\", \"pipes\": [{\"name\": \"A\", \"approach\": \"x\", \"prompt\": \"p\"}]}\n```"
+        XCTAssertEqual(try PipeWriter.parse(reply).pipes.count, 1)
+    }
+
+    func testKeepsAtMostFourAndDropsEmptyPrompts() throws {
+        let pipe = #"{"name": "A", "approach": "x", "prompt": "p"}"#
+        let empty = #"{"name": "B", "approach": "x", "prompt": "  "}"#
+        let reply = #"{"sampleText": "t", "pipes": ["# + [empty, pipe, pipe, pipe, pipe, pipe].joined(separator: ",") + "]}"
+        let drafts = try PipeWriter.parse(reply)
+        XCTAssertEqual(drafts.pipes.count, PipeWriter.count)
+        XCTAssertFalse(drafts.pipes.contains { $0.name == "B" })
+    }
+
+    func testRejectsAnswersWithoutPipes() {
+        XCTAssertThrowsError(try PipeWriter.parse("Sorry, I can't help with that."))
+        XCTAssertThrowsError(try PipeWriter.parse(#"{"sampleText": "t", "pipes": []}"#))
+    }
+}
+
+final class ModelListTests: XCTestCase {
+    /// What the proxy on this Mac listed: no Haiku 4.5, and models from other companies.
+    let proxy = ["claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5",
+                 "claude-sonnet-5", "gpt-6.2-sol", "gpt-6.1-terra"]
+
+    func testVersionsAndLabels() {
+        XCTAssertEqual(ModelList.label("claude-haiku-4-5-20251001"), "Haiku 4.5")
+        XCTAssertEqual(ModelList.label("claude-opus-5"), "Opus 5")
+        XCTAssertEqual(ModelList.label("gpt-6.2-sol"), "gpt-6.2-sol")
+        XCTAssertEqual(ModelList.version("claude-haiku-4-5"), ModelList.version("claude-haiku-4-5-20251001"))
+        XCTAssertNil(ModelList.version("claude-fable-5-2"))
+    }
+
+    func testMenuShowsOnlyWhatTheServerLists() {
+        let menu = ModelList.choices(available: proxy, saved: "claude-sonnet-5-5")
+        XCTAssertEqual(menu.map(\.0), ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5",
+                                       "claude-opus-5-5", "claude-opus-5"])
+        XCTAssertEqual(menu.first?.1, "Haiku 5.5 (fastest)")
+        XCTAssertEqual(menu.last?.1, "Opus 5 (slowest)")
+    }
+
+    func testMenuWithoutAListUsesTheFixedOne() {
+        XCTAssertEqual(ModelList.choices(available: nil, saved: "x").map(\.0), ModelList.fallback)
+        XCTAssertEqual(ModelList.choices(available: ["gpt-6.2-sol"], saved: "x").map(\.0), ModelList.fallback)
+    }
+
+    func testSavedDatedIDIsNotShownTwice() {
+        let menu = ModelList.choices(available: ["claude-haiku-4-5", "claude-haiku-4-5-20251001"],
+                                     saved: "claude-haiku-4-5-20251001")
+        XCTAssertEqual(menu.map(\.0), ["claude-haiku-4-5-20251001"])
+    }
+
+    func testAvailability() {
+        XCTAssertFalse(ModelList.isAvailable("claude-haiku-4-5-20251001", in: proxy))
+        XCTAssertTrue(ModelList.isAvailable("claude-haiku-4-5-20251001", in: ["claude-haiku-4-5"]))
+        XCTAssertTrue(ModelList.isAvailable("claude-haiku-4-5-20251001", in: nil))
+        XCTAssertTrue(ModelList.isAvailable("gpt-6.2-sol", in: proxy))
+    }
+
+    func testEffortOnlyForModelsThatTakeIt() {
+        XCTAssertTrue(ModelList.acceptsEffort("claude-haiku-5-5"))
+        XCTAssertTrue(ModelList.acceptsEffort("claude-sonnet-5-5"))
+        XCTAssertTrue(ModelList.acceptsEffort("claude-opus-4-5"))
+        XCTAssertFalse(ModelList.acceptsEffort("claude-haiku-4-5-20251001"))
+        XCTAssertFalse(ModelList.acceptsEffort("claude-sonnet-4-5"))
+    }
+
+    func testParseModelsPage() throws {
+        let body = #"{"data":[{"id":"claude-haiku-5-5"},{"id":"claude-opus-5-5"}],"has_more":true,"last_id":"claude-opus-5-5"}"#
+        let page = try XCTUnwrap(ModelList.parse(Data(body.utf8)))
+        XCTAssertEqual(page.ids, ["claude-haiku-5-5", "claude-opus-5-5"])
+        XCTAssertEqual(page.next, "claude-opus-5-5")
+        XCTAssertNil(ModelList.parse(Data("{}".utf8)))
     }
 }

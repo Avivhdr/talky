@@ -88,7 +88,10 @@ public enum Uninstaller {
             library.appendingPathComponent("HTTPStorages/\(AppInfo.bundleId)"),
             library.appendingPathComponent("Application Support/\(AppInfo.bundleId)"),
         ]
-        if deleteData { doomed.append(Paths.configDir) }
+        if deleteData {
+            doomed.append(Paths.configDir)
+            APIKey.set(nil)
+        }
         for url in doomed { try? fm.removeItem(at: url) }
 
         let app = Bundle.main.bundleURL

@@ -21,6 +21,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         Paths.ensure()
+        // Before anything reads the key: move it out of the old .env file into the Keychain.
+        LegacyEnvFile.migrate(config: configStore)
+        AnthropicKeyEntry.shared.attach(configStore)
         setUpMainMenu()
         setUpStatusItem()
 
@@ -190,6 +193,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         if notes { menu.addItem(.separator()) }
 
         addAction(menu, "Settings…", #selector(openSettings), ",")
+        addAction(menu, "Saved Dictations…", #selector(openSavedDictations), "")
         addAction(menu, "Check for Updates…", #selector(checkForUpdates), "")
         menu.addItem(.separator())
         addAction(menu, "Quit Talky", #selector(quit), "q")
@@ -209,6 +213,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     @objc private func toggleEnabled() { configStore.config.enabled.toggle() }
     @objc private func openSettings() { settings.show() }
+    @objc private func openSavedDictations() { settings.show(tab: .savedDictations) }
     @objc private func downloadSpeechModel() { SpeechModel.shared.download() }
     @objc private func checkForUpdates() { Updater.shared.checkNow() }
     @objc private func quit() { NSApp.terminate(nil) }

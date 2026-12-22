@@ -127,8 +127,6 @@ struct GeneralTab: View {
     static let languages = [("auto", "Detect automatically"), ("en", "English"), ("he", "Hebrew"), ("es", "Spanish"),
                             ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"),
                             ("ru", "Russian"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese")]
-    static let models = [("claude-haiku-4-5-20251001", "Haiku 4.5 (fastest)"), ("claude-sonnet-5-5", "Sonnet 5.5"),
-                         ("claude-opus-5-5", "Opus 5.5 (slowest)")]
 
     var body: some View {
         ScrollView {
@@ -191,6 +189,7 @@ struct GeneralTab: View {
             .padding(SettingsLayout.margin)
         }
         .onReceive(refresh) { _ in permissions = PermissionState() }
+        .onAppear { anthropicKey.loadModels() }
     }
 
     /// Everything that needs the Anthropic key: pipes on dictation and the transform hotkey.
@@ -198,8 +197,7 @@ struct GeneralTab: View {
         let hasKey = AnthropicClient.apiKey != nil
         let on = hasKey && store.config.llm.enabled
         return SettingsGroup("Claude", footer: "Pipes send the transcript to Anthropic to rewrite it, never your audio. "
-                                 + "Without a key, Talky types exactly what you said. The key stays on this Mac in ~/.config/talky/.env. "
-                                 + "Fill in Proxy address only if your company gave you one, with its own key.") {
+                                 + "Without a key, Talky types exactly what you said. Talky keeps the key in the macOS Keychain on this Mac.") {
             SettingsRow("Anthropic API key") {
                 AnthropicKeyField(entry: anthropicKey).frame(maxWidth: 420)
             }
@@ -212,15 +210,19 @@ struct GeneralTab: View {
             SettingsRow("Proxy address") {
                 ProxyAddressField(entry: anthropicKey).frame(maxWidth: 420)
             }
-            if let problem = anthropicKey.addressProblem {
-                HStack {
-                    Spacer(minLength: 16)
-                    Label(problem, systemImage: "xmark.circle.fill")
-                        .font(.caption).foregroundStyle(.red)
-                        .frame(maxWidth: 420, alignment: .leading)
+            HStack {
+                Spacer(minLength: 16)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let problem = anthropicKey.addressProblem {
+                        Label(problem, systemImage: "xmark.circle.fill").foregroundStyle(.red)
+                    }
+                    Text(Self.proxyNote).foregroundStyle(.secondary)
                 }
-                .padding(.bottom, 10)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 420, alignment: .leading)
             }
+            .padding(.bottom, 10)
             Divider()
             SettingsRow("Rewrite dictation with pipes") {
                 Toggle("Rewrite dictation with pipes", isOn: $store.config.llm.enabled)
@@ -229,7 +231,20 @@ struct GeneralTab: View {
             }
             Divider()
             SettingsRow("Model") {
-                choicePicker("Model", $store.config.llm.model, Self.models).disabled(!on)
+                choicePicker("Model", $store.config.llm.model,
+                             ModelList.choices(available: anthropicKey.models, saved: store.config.llm.model))
+                    .disabled(!on)
+            }
+            if hasKey, !ModelList.isAvailable(store.config.llm.model, in: anthropicKey.models) {
+                HStack {
+                    Spacer(minLength: 16)
+                    Label(modelProblem, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 420, alignment: .leading)
+                }
+                .padding(.bottom, 10)
             }
             Divider()
             SettingsRow("Transform selected text") {
@@ -239,6 +254,19 @@ struct GeneralTab: View {
             }
         }
     }
+
+    /// The saved model isn't in the server's list, so every pipe would fail.
+    private var modelProblem: String {
+        let server = anthropicKey.usesProxy ? "Your proxy" : "Anthropic"
+        return "\(server) doesn't offer \(ModelList.label(store.config.llm.model)) for this key, so pipes fail "
+            + "and Talky pastes what you said. Choose another model."
+    }
+
+    /// Most people have never heard of a proxy, so the field says what it is and that they can leave it empty.
+    static let proxyNote = "Most people leave this empty. A proxy is a server that some companies run, so that "
+        + "requests to Claude go through their own system. Fill this in only if your company gave you a proxy "
+        + "address and a key for it. You can't set up a proxy in Talky, and you don't need one for pipes. "
+        + "With an address here, Talky sends pipes to it instead of to Anthropic."
 
     var about: some View {
         SettingsGroup("About") {
@@ -366,19 +394,25 @@ struct AnthropicKeyField: View {
     }
 }
 
-/// The proxy address, saved when the field loses focus or on Return. Empty means Anthropic.
+/// The proxy address and its Save button. It also saves on Return, when the field loses focus,
+/// and when Test Key runs. Empty means Anthropic.
 struct ProxyAddressField: View {
     @ObservedObject var entry: AnthropicKeyEntry
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Proxy address", text: $entry.addressDraft, prompt: Text("Leave empty to use Anthropic"))
-            .textFieldStyle(.roundedBorder)
-            .autocorrectionDisabled()
-            .focused($focused)
-            .onSubmit { entry.commitAddress() }
-            .onChange(of: focused) { _, isFocused in if !isFocused { entry.commitAddress() } }
-            .onDisappear { entry.commitAddress() }
+        HStack(spacing: 8) {
+            TextField("Proxy address", text: $entry.addressDraft, prompt: Text("Leave empty to use Anthropic"))
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .focused($focused)
+                .onSubmit { entry.commitAddress() }
+                .onChange(of: focused) { _, isFocused in if !isFocused { entry.commitAddress() } }
+                .onDisappear { entry.commitAddress() }
+            Button("Save") { entry.commitAddress() }
+                .disabled(!entry.addressEdited)
+                .help("Saves the address and tests the key with it")
+        }
     }
 }
 
@@ -391,7 +425,7 @@ struct AnthropicKeyStatus: View {
     var link: Color = .accentColor
 
     /// Who tests the key. Read when the caption redraws, which a new status or address causes.
-    private var server: String { AnthropicClient.usesProxy ? "the proxy" : "Anthropic" }
+    private var server: String { entry.usesProxy ? "the proxy" : "Anthropic" }
 
     var body: some View {
         Group {
@@ -413,6 +447,10 @@ struct AnthropicKeyStatus: View {
                 Label("The key works and is saved.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             case .rejected(let message):
                 Label(message, systemImage: "xmark.circle.fill").foregroundStyle(.red)
+            case .notSaved(let reason):
+                Label("The key works, but Talky couldn't save it in the macOS Keychain (\(reason)).",
+                      systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.red)
             case .unreachable(let reason):
                 let reason = reason.hasSuffix(".") ? String(reason.dropLast()) : reason
                 Label("Talky couldn't reach \(server) to test the key (\(reason)). Talky saved the key anyway.",
@@ -577,6 +615,7 @@ struct PipesTab: View {
     @State private var input = "um so i was thinking we could uh maybe move the standup to like ten thirty tomorrow if that works for everyone, no wait, eleven"
     @State private var results: [String: TestResult] = [:]
     @State private var task: Task<Void, Never>?
+    @State private var writingPipe = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -601,6 +640,10 @@ struct PipesTab: View {
             }
             HStack {
                 Button { store.add() } label: { Label("New pipe", systemImage: "plus") }
+                Button { writingPipe = true } label: { Label("Describe a pipe…", systemImage: "sparkles") }
+                    .disabled(!hasKey)
+                    .help(hasKey ? "Say what you want. Claude writes 4 versions to compare."
+                                 : "Needs an Anthropic API key. Add one in General.")
                 Button("Use raw transcript by default") { store.defaultPipeId = nil }
                     .disabled(store.defaultPipeId == nil)
                 Spacer()
@@ -609,6 +652,7 @@ struct PipesTab: View {
             }
         }
         .padding(SettingsLayout.margin)
+        .sheet(isPresented: $writingPipe) { PipeWriterSheet(store: store, config: config) }
     }
 
     var hasKey: Bool { AnthropicClient.apiKey != nil }

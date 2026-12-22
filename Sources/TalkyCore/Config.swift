@@ -26,8 +26,8 @@ public enum Paths {
     }
 }
 
-/// Reads KEY=VALUE pairs from ~/.config/talky/.env. Values from the file win over the
-/// process environment. Read on every lookup so edits apply without a restart.
+/// Reads KEY=VALUE pairs from ~/.config/talky/.env. Talky 0.8 and earlier kept the Anthropic key
+/// and the proxy address there; LegacyEnvFile moves them out on the first launch after that.
 public enum Env {
     public static func parse(_ text: String) -> [String: String] {
         var out: [String: String] = [:]
@@ -67,7 +67,7 @@ public enum Env {
     }
 
     /// Writes or removes one key in the .env file and keeps every other line as it was.
-    /// Writes through a symlink (install.sh may link the file to a repo checkout).
+    /// Writes through a symlink. A nil value removes the key's line.
     public static func set(_ key: String, _ value: String?) {
         Paths.ensure()
         let url = Paths.envFile.resolvingSymlinksInPath()
@@ -81,7 +81,9 @@ public enum Env {
             if l.hasPrefix("export ") { l = String(l.dropFirst(7)) }
             return l.hasPrefix(key + "=") || l.hasPrefix(key + " =")
         }
-        if let i = lines.firstIndex(where: matches) {
+        if value == nil {
+            lines.removeAll(where: matches)
+        } else if let i = lines.firstIndex(where: matches) {
             lines[i] = entry
         } else if !trimmed.isEmpty {
             lines.append(entry)
@@ -125,6 +127,8 @@ public struct Config: Codable, Equatable {
         /// low | medium | high. Ignored for models that don't take an effort setting.
         public var effort = "low"
         public var timeoutSeconds = 30.0
+        /// A company proxy that speaks the Claude API. Empty means Anthropic itself.
+        public var proxyAddress = ""
     }
 
     public struct Clipboard: Codable, Equatable {

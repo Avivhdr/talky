@@ -262,7 +262,7 @@ struct OnboardingView: View {
             }
         case .works, .unreachable:
             footer(primary: "Continue", back: .permissions) { step = .tryIt }
-        case .rejected:
+        case .rejected, .notSaved:
             // Talky didn't save the key, so the way on is a new key or no pipes.
             footer(primary: "Continue", back: .permissions, skip: { step = .tryIt }, enabled: false) {}
         }

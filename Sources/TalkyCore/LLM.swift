@@ -23,19 +23,19 @@ public final class AnthropicClient: Sendable {
         """
     }
 
-    public static var apiKey: String? { Env.value("ANTHROPIC_API_KEY") }
+    /// From the Keychain, read once and then kept in memory.
+    public static var apiKey: String? { APIKey.current }
 
     public static let defaultBaseURL = "https://api.anthropic.com"
 
-    /// The .env key for the proxy address in Settings. Same name the Anthropic SDKs read.
-    public static let baseURLKey = "ANTHROPIC_BASE_URL"
-
-    /// A proxy that speaks the Claude API, or Anthropic itself when no proxy address is set.
-    public static var baseURL: String { Env.fileValue(baseURLKey) ?? defaultBaseURL }
-    public static var usesProxy: Bool { Env.fileValue(baseURLKey) != nil }
+    /// The proxy address from Settings, or Anthropic itself when it is empty.
+    public static func base(_ proxyAddress: String) -> String {
+        let address = proxyAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        return address.isEmpty ? defaultBaseURL : address
+    }
 
     /// `path` (such as "/v1/messages") under `base`. Nil when `base` isn't an http(s) URL.
-    public static func endpoint(_ path: String, base: String = baseURL) -> URL? {
+    public static func endpoint(_ path: String, base: String = defaultBaseURL) -> URL? {
         var root = base.trimmingCharacters(in: .whitespacesAndNewlines)
         while root.hasSuffix("/") { root.removeLast() }
         guard let url = URL(string: root + path), let scheme = url.scheme?.lowercased(),
@@ -44,21 +44,32 @@ public final class AnthropicClient: Sendable {
     }
 
     public func transform(text: String, instructions: String, config: Config.LLM) async throws -> String {
+        let out = try await complete(system: Self.systemPrompt(instructions: instructions),
+                                     user: "<text>\n\(text)\n</text>", config: config)
+        return Self.clean(out)
+    }
+
+    /// One Messages API request. Returns the reply text.
+    /// `schema` asks for JSON in that shape. If the server refuses the format (some proxies do), Talky asks once
+    /// more without it, and the system prompt must also ask for JSON.
+    func complete(system: String, user: String, config: Config.LLM, effort: String? = nil,
+                  timeout: Double? = nil, schema: [String: Any]? = nil) async throws -> String {
         guard let key = Self.apiKey else {
-            throw TalkyError("No ANTHROPIC_API_KEY in ~/.config/talky/.env")
+            throw TalkyError("No Anthropic API key. Add one in Settings.")
         }
         let model = config.model
         var body: [String: Any] = [
             "model": model,
             "max_tokens": 8000,
-            "system": Self.systemPrompt(instructions: instructions),
-            "messages": [["role": "user", "content": "<text>\n\(text)\n</text>"]],
+            "system": system,
+            "messages": [["role": "user", "content": user]],
         ]
+        var outputConfig: [String: Any] = [:]
+        let effort = effort ?? config.effort
+        if ModelList.acceptsEffort(model), !effort.isEmpty { outputConfig["effort"] = effort }
+        if let schema { outputConfig["format"] = ["type": "json_schema", "schema": schema] }
+        if !outputConfig.isEmpty { body["output_config"] = outputConfig }
         var betas: [String] = []
-        // Haiku 4.5 and older models reject `effort`; the 5.x family takes it.
-        if !model.contains("haiku"), !config.effort.isEmpty {
-            body["output_config"] = ["effort": config.effort]
-        }
         // Server-side fallback if a safety classifier declines the request.
         let fallbackModels = ["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"]
         if fallbackModels.contains(model) {
@@ -66,12 +77,12 @@ public final class AnthropicClient: Sendable {
             betas.append("server-side-fallback-2026-07-01")
         }
 
-        guard let url = Self.endpoint("/v1/messages") else {
+        guard let url = Self.endpoint("/v1/messages", base: Self.base(config.proxyAddress)) else {
             throw TalkyError("The proxy address in Settings isn't valid")
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = config.timeoutSeconds
+        req.timeoutInterval = timeout ?? config.timeoutSeconds
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -81,6 +92,9 @@ public final class AnthropicClient: Sendable {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if status == 400, schema != nil {
+            return try await complete(system: system, user: user, config: config, effort: effort, timeout: timeout)
+        }
         guard status == 200 else {
             let msg = (json["error"] as? [String: Any])?["message"] as? String ?? String(decoding: data.prefix(300), as: UTF8.self)
             throw TalkyError("Claude API \(status): \(msg)")
@@ -89,8 +103,7 @@ public final class AnthropicClient: Sendable {
             throw TalkyError("Claude declined to transform this text")
         }
         let blocks = json["content"] as? [[String: Any]] ?? []
-        let out = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
-        return Self.clean(out)
+        return blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
     }
 
     /// Strips wrappers the model sometimes echoes back.

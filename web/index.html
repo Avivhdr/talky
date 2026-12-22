@@ -167,6 +167,14 @@
   .result .chips { margin-top: 14px; display: inline-flex; flex-wrap: wrap; height: auto; border-radius: 9999px; }
   .result .text { margin-top: 22px; font-size: 22px; line-height: 1.5; white-space: pre-line; min-height: 7.5em; }
   #rewrite .result .text, #saved .result .text { min-height: 0; margin-top: 12px; }
+  .said .label + .quote + .label { margin-top: 26px; }
+  .said .quote.sample { font-size: 18px; line-height: 1.5; }
+  .versions { list-style: none; margin: 10px 0 0; padding: 0; }
+  .versions li { display: grid; grid-template-columns: 8em 1fr; gap: 16px; align-items: baseline; padding: 16px 0; }
+  .versions li + li { border-top: 1px solid var(--hair); }
+  .versions .vname { font-weight: 600; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .versions .vname .tag { height: 24px; padding: 0 10px; font-size: 12px; }
+  .versions .vtext { font-size: 18px; line-height: 1.5; color: var(--ink-2); }
 
   .facts { margin-top: 56px; display: grid; gap: 0; }
   .fact { display: grid; grid-template-columns: minmax(240px, 40%) 1fr; gap: 24px; padding: 28px 0; border-top: 1px solid var(--hair); align-items: baseline; }
@@ -199,6 +207,7 @@
     .keys, .needs { padding: 4px 20px; }
     .keyrow, .fact { grid-template-columns: 1fr; gap: 6px; }
     .pipes, .modes { grid-template-columns: 1fr; }
+    .versions li { grid-template-columns: 1fr; gap: 6px; }
     .mode { padding: 22px 20px; }
     .said, .result { padding: 22px 20px; }
     .close { padding-top: 112px; }
@@ -299,7 +308,7 @@
 
   <section class="block wrap" id="pipes" aria-labelledby="pipes-h">
     <h2 id="pipes-h">Say it once. Pick how it lands.</h2>
-    <p class="intro">Pipes need an Anthropic API key. Claude rewrites what you said before Talky types it. Talky comes with three, and you can write your own in Settings.</p>
+    <p class="intro">Pipes need an Anthropic API key. Claude rewrites what you said before Talky types it. Talky comes with three, and you can write your own in Settings, or describe one and let Claude write it.</p>
     <div class="pipes">
       <div class="said glass deep">
         <p class="label">You said</p>
@@ -309,6 +318,28 @@
         <p class="label">Talky typed</p>
         <div class="chips glass" role="radiogroup" aria-label="Pipe" data-chips="pipes"></div>
         <p class="text" id="pipe-text" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block wrap" id="describe" aria-labelledby="describe-h">
+    <h2 id="describe-h">Describe the pipe you want.</h2>
+    <p class="intro">You don’t have to write a pipe yourself. In Settings, under Pipes, click Describe a pipe and say what it should do, in your own words. Claude writes four versions and a sample to test them on. Talky runs each one, side by side, and you keep the one you like. This uses your Anthropic key too.</p>
+    <div class="pipes">
+      <div class="said glass deep">
+        <p class="label">You described</p>
+        <p class="quote">“turn what I say into a short, friendly Slack reply”</p>
+        <p class="label">Claude wrote a sample</p>
+        <p class="quote sample">“um so tell Dana the demo moved to Thursday, no wait, Friday at two”</p>
+      </div>
+      <div class="result glass deep">
+        <p class="label">Four versions, run on the sample</p>
+        <ol class="versions">
+          <li><span class="vname">Quick</span><span class="vtext">Hey Dana, the demo moved to Friday at 2.</span></li>
+          <li><span class="vname">Warm <span class="tag free">Kept</span></span><span class="vtext">Hi Dana! Quick heads-up: the demo is now Friday at 2. Thanks!</span></li>
+          <li><span class="vname">Brief</span><span class="vtext">Dana, demo’s now Friday 2pm.</span></li>
+          <li><span class="vname">Detailed</span><span class="vtext">Hi Dana, a small change: we moved the demo to Friday at 2. Tell me if that time doesn’t work for you.</span></li>
+        </ol>
       </div>
     </div>
   </section>
@@ -350,7 +381,7 @@
       <div class="fact"><h3>Your voice stays on your Mac.</h3><p>Whisper turns speech into text on your Mac. Audio never leaves it, and dictation works offline.</p></div>
       <div class="fact"><h3>Saved dictations stay on your Mac.</h3><p>Settings keeps each recording and its text. A pipe keeps what you said and what the pipe wrote. Talky does not send this list anywhere.</p></div>
       <div class="fact"><h3>You know where words go.</h3><p>Text goes to Anthropic only when a pipe runs. Without a key, nothing leaves your Mac at all.</p></div>
-      <div class="fact"><h3>Your key stays on your Mac.</h3><p>Your Anthropic API key lives in <code>~/.config/talky/.env</code> and nowhere else.</p></div>
+      <div class="fact"><h3>Your key stays on your Mac.</h3><p>Talky keeps your Anthropic API key in the macOS Keychain, encrypted, and nowhere else.</p></div>
     </div>
   </section>
 
