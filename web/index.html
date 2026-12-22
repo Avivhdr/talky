@@ -281,7 +281,7 @@
       <article class="mode glass deep">
         <span class="tag">Anthropic key</span>
         <h3>Dictate through a pipe</h3>
-        <p>Press a number while you talk. Claude cleans it up, makes it formal or turns it into bullets, and then Talky types it.</p>
+        <p>Press a number while you talk. Claude cleans it up, makes it formal or turns it into a clear instruction for an AI agent, and then Talky types it.</p>
         <a href="#pipes">See pipes</a>
       </article>
       <article class="mode glass deep">
@@ -412,7 +412,7 @@
   const PIPES = [
     { key: "1", id: "clean", name: "Clean", text: "Can we move tomorrow’s standup to 11:00? The design review runs late." },
     { key: "2", id: "formal", name: "Formal", text: "Could we move tomorrow’s standup to 11:00? The design review is running late." },
-    { key: "3", id: "bullets", name: "Bullets", text: "• Move tomorrow’s standup to 11:00\n• The design review runs late" },
+    { key: "3", id: "agent", name: "Agent instruction", text: "Move tomorrow’s standup to 11:00, because the design review runs late." },
     { key: "0", id: "raw", name: "Raw", text: "um so can we move tomorrow’s standup to like eleven, the design review runs late" },
   ];
   const RAW = "um so can we move tomorrow’s standup to like eleven, the design review runs late".split(" ");

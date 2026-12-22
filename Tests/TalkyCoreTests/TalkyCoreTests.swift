@@ -602,3 +602,14 @@ final class ModelListTests: XCTestCase {
         XCTAssertNil(ModelList.parse(Data("{}".utf8)))
     }
 }
+
+final class DefaultPipesTests: XCTestCase {
+    func testShippedPipes() {
+        XCTAssertEqual(DefaultPipes.all.map(\.name), ["Clean", "Formal", "Agent instruction"])
+        XCTAssertEqual(DefaultPipes.file.defaultPipe, "clean")
+        let agent = DefaultPipes.all[2].prompt
+        XCTAssertTrue(agent.hasPrefix("Rewrite the text as a structured instruction for an AI assistant"))
+        XCTAssertEqual(agent.split(separator: "\n").count, 5, "one instruction per line, as in Settings")
+        XCTAssertFalse(agent.hasSuffix("\n"))
+    }
+}
