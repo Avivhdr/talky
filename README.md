@@ -5,7 +5,7 @@ Talky is a menu bar dictation app for macOS. Hold a key, talk, let go, and the t
 It works in two layers:
 
 - **Dictation.** Speech turns into text on your Mac with Whisper (whisper.cpp ships inside the app). It's free, works offline, and your audio never leaves the Mac.
-- **Pipes**, optional. Add an Anthropic API key and Claude also rewrites what you said before Talky types it: strips the "um"s, makes it formal, turns it into bullets.
+- **Pipes**, optional. Add an Anthropic API key and Claude also rewrites what you said before Talky types it: strips the "um"s, makes it formal, turns it into an instruction for an AI agent.
 
 No accounts and no telemetry. Talky is free and open source, under the [MIT License](LICENSE). The source is at <https://github.com/Avivhdr/talky>.
 
@@ -166,7 +166,7 @@ A pipe is a named prompt that transforms text. Talky ships with three:
 
 - **Clean**, the default for dictation. Removes filler words and false starts, fixes punctuation, keeps your wording. Full sentences get sentence case, and short chat-style fragments stay lowercase without a trailing period.
 - **Formal.** Work-email prose.
-- **Bullets.** A markdown bullet list.
+- **Agent instruction.** Turns what you said into a clear instruction for an AI assistant, with short sections (Goal, Context, Requirements, Expected output) when the request needs them.
 
 Settings, then Pipes is the one place to edit and test them. Each pipe is a card: its name and prompt on the left, and on the right its output for the test text at the top of the screen. Press Run all pipes (⌘↩) and every pipe runs at once, with its latency shown on the card. Change a prompt and the card flags the old output as stale until you run again. The same screen adds, deletes, reorders (order sets the number key) and picks the default. "Use raw transcript by default" turns cleanup off unless you pick a pipe in the pill.
 

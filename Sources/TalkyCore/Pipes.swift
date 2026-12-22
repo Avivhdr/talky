@@ -36,9 +36,12 @@ public enum DefaultPipes {
         Fix grammar and remove filler. Keep roughly the same length and every fact the speaker gave. \
         Don't add a greeting or sign-off unless the text already has one.
         """),
-        TextPipe(id: "bullets", name: "Bullets", prompt: """
-        Turn the text into a concise markdown bullet list, one idea per bullet. \
-        Remove filler and repetition. Keep the speaker's terminology.
+        TextPipe(id: "agent", name: "Agent instruction", prompt: """
+        Rewrite the text as a structured instruction for an AI assistant, in the user's voice.
+        Use short labeled sections, including only those with content: Goal, Context, Requirements, What went wrong (only if the user reports a mistake), Expected output.
+        Use plain, neutral wording. Remove filler, venting, profanity and insults, but keep every detail.
+        If the request is simple, write one or two clean sentences instead of sections.
+        Reply with only the rewritten instruction, and never answer the request or comment on it.
         """),
     ]
 

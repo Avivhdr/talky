@@ -597,7 +597,7 @@ enum PipeExample {
         switch pipeId {
         case "clean": return "Can we move tomorrow’s standup to 11:00? The design review runs late."
         case "formal": return "Could we move tomorrow’s standup to 11:00? The design review is running late."
-        case "bullets": return "• Move tomorrow’s standup to 11:00\n• The design review runs late"
+        case "agent": return "Move tomorrow’s standup to 11:00, because the design review runs late."
         default: return spoken
         }
     }

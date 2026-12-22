@@ -18,7 +18,7 @@ Talky is a menu bar dictation app for macOS. Hold a key, talk, let go, and the t
 
 ## Positioning
 
-It works in every app, with one key, and has no account and no telemetry. Pipes let one dictation become a formal email, bullets, or a translation by pressing a number while talking. Selected text can be rewritten in place by voice.
+It works in every app, with one key, and has no account and no telemetry. Pipes let one dictation become a formal email, an instruction for an AI agent, or a translation by pressing a number while talking. Selected text can be rewritten in place by voice.
 
 ## Operating Context
 
