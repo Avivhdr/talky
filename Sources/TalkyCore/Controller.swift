@@ -365,7 +365,7 @@ public final class Controller: KeyMonitorDelegate {
                     if let pipe, cfg.llm.enabled {
                         pipeName = pipe.name
                         if AnthropicClient.apiKey == nil {
-                            warning = "No ANTHROPIC_API_KEY, pasted the raw transcript"
+                            warning = "No Anthropic API key, pasted the raw transcript"
                         } else {
                             pill.show(.processing(pipe.name + "…"))
                             do {

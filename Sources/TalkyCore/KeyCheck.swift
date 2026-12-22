@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Asks Anthropic whether it accepts a key. A models request is enough: it fails on a bad key and costs nothing.
@@ -29,11 +30,12 @@ public enum KeyCheck {
         }
     }
 
-    public static func verify(_ key: String) async -> Verdict {
-        guard let url = AnthropicClient.endpoint("/v1/models?limit=1") else {
+    /// `proxyAddress` is the address from Settings. Empty means Anthropic.
+    public static func verify(_ key: String, proxyAddress: String = "") async -> Verdict {
+        guard let url = AnthropicClient.endpoint("/v1/models?limit=1", base: AnthropicClient.base(proxyAddress)) else {
             return .rejected("The proxy address isn't valid. Fix it in Settings.")
         }
-        let server = AnthropicClient.usesProxy ? "The proxy" : "Anthropic"
+        let server = proxyAddress.trimmingCharacters(in: .whitespaces).isEmpty ? "Anthropic" : "The proxy"
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -48,8 +50,8 @@ public enum KeyCheck {
 }
 
 /// The Anthropic key in the Settings and onboarding fields, and what Anthropic said about it.
-/// Talky saves a key only after Anthropic accepts it, or when Talky can't reach Anthropic to check it.
-/// An empty field removes the key.
+/// Talky saves a key in the Keychain only after Anthropic accepts it, or when Talky can't reach Anthropic
+/// to check it. An empty field removes the key. The proxy address is saved in config.json.
 @MainActor
 final class AnthropicKeyEntry: ObservableObject {
     static let shared = AnthropicKeyEntry()
@@ -58,6 +60,8 @@ final class AnthropicKeyEntry: ObservableObject {
         case empty, untested, testing, works
         case rejected(String)
         case unreachable(String)
+        /// The key works, but the Keychain didn't take it. The text says why.
+        case notSaved(String)
     }
 
     @Published var draft: String {
@@ -68,27 +72,64 @@ final class AnthropicKeyEntry: ObservableObject {
     @Published var addressDraft: String
     /// Why the typed address wasn't saved, or nil.
     @Published private(set) var addressProblem: String?
+    /// Every model the server lists for the saved key and address. nil until Talky gets the list.
+    @Published private(set) var models: [String]?
+    private var modelsID = 0
     private var testID = 0
     private var onWorks: (() -> Void)?
+    private weak var config: ConfigStore?
+    private var configWatch: AnyCancellable?
 
     init() {
         let saved = AnthropicClient.apiKey ?? ""
         draft = saved
         status = saved.isEmpty ? .empty : .untested
-        addressDraft = Env.fileValue(AnthropicClient.baseURLKey) ?? ""
+        addressDraft = ""
     }
 
-    /// Saves the typed proxy address and tests the key against it. Runs when the field loses focus or on Return.
-    func commitAddress() {
+    /// Connects the proxy field to config.json. The app calls this once at launch, before any window opens.
+    func attach(_ config: ConfigStore) {
+        self.config = config
+        addressDraft = config.config.llm.proxyAddress
+        var last = config.config.llm.proxyAddress
+        // A hand edit to config.json shows in the field, unless the user is typing another address.
+        configWatch = config.$config.map(\.llm.proxyAddress).removeDuplicates().sink { [weak self] saved in
+            guard let self else { return }
+            if addressDraft.trimmingCharacters(in: .whitespacesAndNewlines) == last { addressDraft = saved }
+            last = saved
+        }
+    }
+
+    private var savedAddress: String { config?.config.llm.proxyAddress ?? "" }
+
+    /// A proxy address is saved, so key tests and pipes go to it.
+    var usesProxy: Bool { !savedAddress.isEmpty }
+
+    /// The address field holds something other than the saved address.
+    var addressEdited: Bool { addressDraft.trimmingCharacters(in: .whitespacesAndNewlines) != savedAddress }
+
+    private enum AddressSave { case invalid, unchanged, saved }
+
+    /// Writes the typed proxy address to config.json when it is valid and new.
+    private func saveAddress() -> AddressSave {
         let address = addressDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         if !address.isEmpty, AnthropicClient.endpoint("/v1/messages", base: address) == nil {
             addressProblem = "Use the full address, starting with https://"
-            return
+            return .invalid
         }
         addressProblem = nil
-        guard address != (Env.fileValue(AnthropicClient.baseURLKey) ?? "") else { return }
-        Env.set(AnthropicClient.baseURLKey, address)
-        // A verdict from the old address no longer counts.
+        guard address != savedAddress, let config else { return .unchanged }
+        config.config.llm.proxyAddress = address
+        return .saved
+    }
+
+    /// Saves the typed proxy address and tests the key against it.
+    /// Runs on the Save button, on Return and when the field loses focus.
+    func commitAddress() {
+        guard saveAddress() == .saved else { return }
+        // A verdict and a model list from the old address no longer count.
+        modelsID += 1
+        models = nil
         guard !key.isEmpty else { return }
         testID += 1
         status = .untested
@@ -104,6 +145,8 @@ final class AnthropicKeyEntry: ObservableObject {
         if key.isEmpty {
             status = .empty
             save("")
+            modelsID += 1
+            models = nil
         } else {
             status = .untested
         }
@@ -118,37 +161,68 @@ final class AnthropicKeyEntry: ObservableObject {
     /// During a test, a second call only adds its `then` to the test that runs.
     func test(then next: (() -> Void)? = nil) {
         guard !key.isEmpty else { return }
+        // Clicking Test Key doesn't take focus from the address field, so save a typed address first.
+        // Otherwise the test goes to the old address.
+        switch saveAddress() {
+        case .invalid: return
+        case .saved:
+            testID += 1 // A test of the old address no longer counts.
+            status = .untested
+            modelsID += 1 // Nor does the old server's model list.
+            models = nil
+        case .unchanged: break
+        }
         if status == .testing {
             if let next { onWorks = next }
             return
         }
         let key = key
+        let proxyAddress = savedAddress
         testID += 1
         let id = testID
         onWorks = next
         status = .testing
         Task {
-            let verdict = await KeyCheck.verify(key)
+            let verdict = await KeyCheck.verify(key, proxyAddress: proxyAddress)
             guard id == testID else { return }
             let next = onWorks
             onWorks = nil
             switch verdict {
             case .works:
-                save(key)
+                if let problem = save(key) { status = .notSaved(problem); return }
                 status = .works
+                loadModels()
                 next?()
             case .rejected(let message):
                 status = .rejected(message)
             case .unreachable(let reason):
-                save(key)
+                if let problem = save(key) { status = .notSaved(problem); return }
                 status = .unreachable(reason)
             }
         }
     }
 
-    private func save(_ key: String) {
-        guard key != (AnthropicClient.apiKey ?? "") else { return }
-        Env.set("ANTHROPIC_API_KEY", key)
+    /// Asks the server which models the saved key can use, for the Model menu.
+    /// On a failure the list stays as it was, so a slow network doesn't empty the menu.
+    func loadModels() {
+        guard let key = AnthropicClient.apiKey, !key.isEmpty else { return }
+        let address = savedAddress
+        modelsID += 1
+        let id = modelsID
+        Task {
+            let list = await ModelList.fetch(key: key, proxyAddress: address)
+            guard id == modelsID, let list else { return }
+            models = list
+        }
+    }
+
+    /// Saves the key in the Keychain, or deletes it for an empty key. Returns why that failed, or nil.
+    @discardableResult
+    private func save(_ key: String) -> String? {
+        guard key != (AnthropicClient.apiKey ?? "") else { return nil }
+        let result = APIKey.set(key)
+        guard result == errSecSuccess else { return APIKey.describe(result) }
         NotificationCenter.default.post(name: .talkyKeysChanged, object: nil)
+        return nil
     }
 }
