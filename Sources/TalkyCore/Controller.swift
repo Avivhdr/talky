@@ -8,6 +8,7 @@ import AppKit
 ///   short single tap         -> ignored (recording discarded)
 /// Hands-free hotkey: a tap starts a hands-free recording, the next tap stops and transcribes.
 /// Saved-dictations hotkey: a tap opens that Settings page. It does not record.
+/// Next-pipe hotkey: a tap while recording selects the next pipe on the pill, then Raw, then the first pipe.
 /// Transform hotkey with text selected opens the picker: pick a pipe (click or digit),
 /// or use the main hotkey to dictate an ad-hoc instruction.
 /// Esc cancels whatever is in flight and is never swallowed.
@@ -183,9 +184,24 @@ public final class Controller: KeyMonitorDelegate {
         }
     }
 
+    /// True while the pill shows the pipes of a dictation that is recording, so a digit or the next-pipe hotkey selects one.
+    private var choosingPipe: Bool {
+        phase == .recording && purpose == .dictate && config.showPipesInPill && pipesAvailable
+    }
+
+    public var canSelectNextPipe: Bool { choosingPipe }
+
+    public func nextPipeHotkeyFired() {
+        guard choosingPipe else { return }
+        // The same order as the chips on the pill: pipes 1 to 9, then Raw.
+        let choices: [String?] = pipeStore.pipes.prefix(9).map(\.id) + [nil]
+        let next = choices.firstIndex { $0 == sessionPipeId }.map { $0 + 1 } ?? 0
+        selectSessionPipe(choices[next % choices.count])
+    }
+
     public func digitPressed(_ n: Int) -> Bool {
         switch phase {
-        case .recording where purpose == .dictate && config.showPipesInPill && pipesAvailable:
+        case .recording where choosingPipe:
             if n == 0 { selectSessionPipe(nil); return true }
             guard n <= min(9, pipeStore.pipes.count) else { return false }
             selectSessionPipe(pipeStore.pipes[n - 1].id)

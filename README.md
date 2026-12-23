@@ -17,6 +17,7 @@ No accounts and no telemetry. Talky is free and open source, under the [MIT Lice
 | Tap right `⌘` | Hands-free recording. Tap right `⌘` again (or click the stop button on the pill) to finish. Stops by itself after 5 minutes. Set this key, or turn it off, in Settings. |
 | Double-tap `fn` | Hands-free recording too. Tap `fn` once more to finish. |
 | `1`-`9` while recording | Picks which pipe to run on this dictation. `0` pastes the raw transcript. You can also click the chips next to the pill. |
+| Tap left `⌃` while recording | Selects the next pipe on the pill, then Raw, then the first pipe again. You do not have to find a number key. Change this key, or turn it off, in Settings. |
 | Tap right `⌃` | Opens Saved dictations in Settings. Change this key, or turn it off, in Settings. |
 | Select text, tap right `⌥` | Opens the transform picker. Press a number, use `↑` `↓` and Return, or click a pipe to rewrite the selection in place. |
 | Select text, tap right `⌥`, then hold `fn` | Dictate your own instruction ("make this friendlier", "translate to Spanish") and it gets applied to the selection. Or pick "Speak an instruction" in the picker: it records hands-free until you tap `fn`, press Return or click stop. Esc cancels. |
@@ -112,6 +113,7 @@ Talky watches the folder, so saving `config.json`, `pipes.json` or `snippets.jso
   "transformHotkey": "right_option",  // tap with text selected. "" turns it off
   "handsFreeHotkey": "right_command", // tap to start hands-free, tap again to stop. "" turns it off
   "savedDictationsHotkey": "right_control", // tap to open Saved dictations. "" turns it off
+  "nextPipeHotkey": "left_control",   // tap while recording to select the next pipe. "" turns it off
   "showPipesInPill": true,
   "transcription": {
     "model": "large-v3-turbo-q5_0",   // any whisper.cpp model name, or /abs/path/model.bin

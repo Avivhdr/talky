@@ -117,6 +117,20 @@ final class HotkeyCaptureTests: XCTestCase {
         XCTAssertNil(t.keyUp(code: 6), "a plain Z's key-up reaches the app")
     }
 
+    func testNextPipeTapIsNotSpoiledByTheHandsFreeChord() {
+        // Hands-free on ⌃Z and next pipe on left ⌃: pressing ⌃Z must not also select the next pipe.
+        var t = TapHotkey(spec: HotkeySpec.parse("left_control"))
+        let ctrl = CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | 0x01)
+        XCTAssertEqual(t.flagsChanged(code: 59, flags: ctrl), false)
+        XCTAssertFalse(t.keyDown(code: 6, flags: ctrl, isRepeat: false))
+        XCTAssertEqual(t.flagsChanged(code: 59, flags: []), false, "⌃Z does not fire it")
+
+        XCTAssertEqual(t.flagsChanged(code: 59, flags: ctrl), false)
+        XCTAssertEqual(t.flagsChanged(code: 59, flags: []), true, "a clean tap of left ⌃ fires")
+
+        XCTAssertNil(t.flagsChanged(code: 62, flags: .maskControl), "right ⌃ is not the hotkey")
+    }
+
     func testSameKeyUnderTwoNames() {
         XCTAssertTrue(HotkeyField.same("fn", "globe"))
         XCTAssertTrue(HotkeyField.same("cmd+shift+d", "shift+cmd+d"))
@@ -173,6 +187,20 @@ final class ConfigTests: XCTestCase {
         let taken = try Config.decode(merging: Data(#"{"savedDictationsHotkey": "right_command"}"#.utf8))
         XCTAssertEqual(taken.savedDictationsHotkey, "right_command")
         XCTAssertEqual(taken.handsFreeHotkey, "")
+    }
+
+    func testNextPipeHotkeyDefault() throws {
+        XCTAssertEqual(try Config.decode(merging: Data("{}".utf8)).nextPipeHotkey, "left_control")
+        // An older file that already uses left ⌃ for another hotkey gets no next-pipe hotkey.
+        let clash = try Config.decode(merging: Data(#"{"handsFreeHotkey": "left_control"}"#.utf8))
+        XCTAssertEqual(clash.nextPipeHotkey, "")
+        XCTAssertEqual(clash.handsFreeHotkey, "left_control")
+        // A chord that uses ⌃ is a different key.
+        let chord = try Config.decode(merging: Data(#"{"handsFreeHotkey": "ctrl+z"}"#.utf8))
+        XCTAssertEqual(chord.nextPipeHotkey, "left_control")
+        // A choice the user made stays.
+        let off = try Config.decode(merging: Data(#"{"nextPipeHotkey": ""}"#.utf8))
+        XCTAssertEqual(off.nextPipeHotkey, "")
     }
 
     func testKeyCheckVerdicts() {

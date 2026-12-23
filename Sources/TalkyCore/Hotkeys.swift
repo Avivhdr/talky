@@ -156,7 +156,7 @@ public struct HotkeyCapture {
 public enum PickerKey { case up, down, choose }
 
 /// A hotkey that fires once per tap: a clean tap of a lone modifier, or a chord when its key comes up.
-/// The transform hotkey, the hands-free hotkey and the saved-dictations hotkey work this way.
+/// The transform, hands-free, saved-dictations and next-pipe hotkeys work this way.
 struct TapHotkey {
     var spec: HotkeySpec?
     private var modifierDownAt: Date?
@@ -215,6 +215,11 @@ public protocol KeyMonitorDelegate: AnyObject {
     func handsFreeHotkeyFired()
     /// A tap of the saved-dictations hotkey. It opens that Settings page and does not record.
     func savedDictationsHotkeyFired()
+    /// True while a tap of the next-pipe hotkey can select a pipe: a dictation is recording and the pill shows its pipes.
+    /// At other times a next-pipe chord reaches the focused app.
+    var canSelectNextPipe: Bool { get }
+    /// A tap of the next-pipe hotkey while recording: select the next pipe on the pill.
+    func nextPipeHotkeyFired()
     func escapePressed()
     /// Return true to swallow the key so the digit doesn't reach the focused app.
     func digitPressed(_ n: Int) -> Bool
@@ -246,6 +251,10 @@ public final class KeyMonitor {
         get { savedDictationsTap.spec }
         set { savedDictationsTap.spec = newValue }
     }
+    public var nextPipeSpec: HotkeySpec? {
+        get { nextPipeTap.spec }
+        set { nextPipeTap.spec = newValue }
+    }
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -253,6 +262,7 @@ public final class KeyMonitor {
     private var transformTap = TapHotkey()
     private var handsFreeTap = TapHotkey()
     private var savedDictationsTap = TapHotkey()
+    private var nextPipeTap = TapHotkey()
     private var swallowedKeyUps = Set<Int64>()
     private let ownPID = Int64(ProcessInfo.processInfo.processIdentifier)
 
@@ -297,6 +307,7 @@ public final class KeyMonitor {
         transformTap.reset()
         handsFreeTap.reset()
         savedDictationsTap.reset()
+        nextPipeTap.reset()
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Bool {
@@ -330,6 +341,7 @@ public final class KeyMonitor {
             if transformTap.flagsChanged(code: code, flags: flags) == true { async { $0.transformHotkeyFired() } }
             if handsFreeTap.flagsChanged(code: code, flags: flags) == true { async { $0.handsFreeHotkeyFired() } }
             if savedDictationsTap.flagsChanged(code: code, flags: flags) == true { async { $0.savedDictationsHotkeyFired() } }
+            if nextPipeTap.flagsChanged(code: code, flags: flags) == true { async { $0.nextPipeHotkeyFired() } }
             return false
 
         case .keyDown:
@@ -338,6 +350,12 @@ public final class KeyMonitor {
             let isTransformChord = transformTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
             let isHandsFreeChord = handsFreeTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
             let isSavedChord = savedDictationsTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
+            var isNextPipeChord = nextPipeTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
+            // The next-pipe chord is Talky's only while it can select a pipe. Else the chord and its key-up reach the app.
+            if isNextPipeChord, !delegate.canSelectNextPipe {
+                nextPipeTap.reset()
+                isNextPipeChord = false
+            }
             if case let .chord(k, mods)? = mainSpec, code == k, flags.intersection(HotkeySpec.chordMask) == mods {
                 if !isRepeat, !mainDown {
                     mainDown = true
@@ -345,7 +363,7 @@ public final class KeyMonitor {
                 }
                 return true
             }
-            if isTransformChord || isHandsFreeChord || isSavedChord { return true }
+            if isTransformChord || isHandsFreeChord || isSavedChord || isNextPipeChord { return true }
             if code == Self.escapeCode {
                 async { $0.escapePressed() }
                 return false
@@ -389,6 +407,10 @@ public final class KeyMonitor {
             }
             if let fired = savedDictationsTap.keyUp(code: code) {
                 if fired { async { $0.savedDictationsHotkeyFired() } }
+                return true
+            }
+            if let fired = nextPipeTap.keyUp(code: code) {
+                if fired { async { $0.nextPipeHotkeyFired() } }
                 return true
             }
             return false
