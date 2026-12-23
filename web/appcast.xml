@@ -3,12 +3,12 @@
     <channel>
         <title>Talky</title>
         <item>
-            <title>0.10.0</title>
-            <pubDate>Tue, 22 Dec 2026 13:54:30 +0100</pubDate>
-            <sparkle:version>12</sparkle:version>
-            <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
+            <title>0.11.0</title>
+            <pubDate>Wed, 23 Dec 2026 19:54:00 +0100</pubDate>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://usetalky.vercel.app/downloads/Talky-0.10.0.zip" length="9450062" type="application/octet-stream" sparkle:edSignature="DMr2MaEzeAIvwx6eC5Qxuk56/nBHa/9I58iqhTJNbvLxLlP0fUjPaMeGdW1MIFzrjJfzYQJSAJA/CamgntPiDw=="/>
+            <enclosure url="https://usetalky.vercel.app/downloads/Talky-0.11.0.zip" length="9453304" type="application/octet-stream" sparkle:edSignature="fjEBIe42lsuNq82xc46KQb5fWI7xYRcjS/+7xKuJNfr9Vyt24137bjYAxNZPwQXgON9DMseZAtI+XO7vUb65Dw=="/>
         </item>
     </channel>
 </rss>
