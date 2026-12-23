@@ -124,6 +124,7 @@ struct GeneralTab: View {
     static let transformHotkeys = ["right_option", "right_command", "right_control", "ctrl+opt+t", "f14"]
     static let handsFreeHotkeys = ["right_command", "right_option", "right_control", "ctrl+opt+h", "f15"]
     static let savedDictationsHotkeys = ["right_control", "right_option", "right_command", "ctrl+opt+s", "f16"]
+    static let nextPipeHotkeys = ["left_control", "left_option", "right_shift", "ctrl+opt+n", "f17"]
     static let languages = [("auto", "Detect automatically"), ("en", "English"), ("he", "Hebrew"), ("es", "Spanish"),
                             ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"),
                             ("ru", "Russian"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese")]
@@ -144,6 +145,7 @@ struct GeneralTab: View {
                 }
                 SettingsGroup("Dictation", footer: "Dictate: hold to talk, let go to type. Hands-free: tap to start, "
                                   + "tap again to stop. Tapping the Dictate key twice also starts hands-free. "
+                                  + "Next pipe: tap while you record to select the next pipe on the pill. "
                                   + "Saved dictations: tap to open that page. Click X, or choose None, to turn a shortcut off. "
                                   + "Copy to clipboard, Only if not pasted: when the app takes the paste, Talky "
                                   + "puts back what you had copied.") {
@@ -155,6 +157,11 @@ struct GeneralTab: View {
                     SettingsRow("Hands-free") {
                         HotkeyField(title: "Hands-free", hotkey: $store.config.handsFreeHotkey, suggestions: Self.handsFreeHotkeys,
                                     others: hotkeys(except: \.handsFreeHotkey))
+                    }
+                    Divider()
+                    SettingsRow("Next pipe") {
+                        HotkeyField(title: "Next pipe", hotkey: $store.config.nextPipeHotkey, suggestions: Self.nextPipeHotkeys,
+                                    others: hotkeys(except: \.nextPipeHotkey))
                     }
                     Divider()
                     SettingsRow("Saved dictations") {
@@ -304,6 +311,7 @@ struct GeneralTab: View {
     /// Every Talky hotkey but one, so its field can refuse a key another hotkey uses.
     func hotkeys(except own: KeyPath<Config, String>) -> [HotkeyField.Other] {
         let all: [(KeyPath<Config, String>, String)] = [(\.hotkey, "Dictate"), (\.handsFreeHotkey, "Hands-free"),
+                                                        (\.nextPipeHotkey, "Next pipe"),
                                                         (\.savedDictationsHotkey, "Saved dictations"),
                                                         (\.transformHotkey, "Transform selected text")]
         return all.filter { $0.0 != own }.map { HotkeyField.Other(title: $0.1, hotkey: store.config[keyPath: $0.0]) }

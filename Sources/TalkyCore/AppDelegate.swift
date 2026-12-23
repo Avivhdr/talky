@@ -82,6 +82,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         keyMonitor.transformSpec = HotkeySpec.parse(config.transformHotkey)
         keyMonitor.handsFreeSpec = HotkeySpec.parse(config.handsFreeHotkey)
         keyMonitor.savedDictationsSpec = HotkeySpec.parse(config.savedDictationsHotkey)
+        keyMonitor.nextPipeSpec = HotkeySpec.parse(config.nextPipeHotkey)
         keyMonitor.resetState()
         SpeechModel.shared.use(config.transcription.model)
         SpeechModel.shared.refresh()

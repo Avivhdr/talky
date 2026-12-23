@@ -104,6 +104,9 @@ public struct Config: Codable, Equatable {
     public var handsFreeHotkey = "right_command"
     /// Tap to open Saved dictations in Settings. "" turns it off. It does not record.
     public var savedDictationsHotkey = "right_control"
+    /// Tap while recording to select the next pipe on the pill, then Raw, then the first pipe again.
+    /// It does nothing at other times. "" turns it off.
+    public var nextPipeHotkey = "left_control"
     public var showPipesInPill = true
     public var transcription = Transcription()
     public var llm = LLM()
@@ -167,12 +170,19 @@ public struct Config: Codable, Equatable {
         }
         // A file from before a tap hotkey may already use that hotkey's default. Leave the new key off then.
         if user["handsFreeHotkey"] == nil,
-           Self.clashes(config.handsFreeHotkey, with: [config.hotkey, config.transformHotkey, config.savedDictationsHotkey]) {
+           Self.clashes(config.handsFreeHotkey, with: [config.hotkey, config.transformHotkey, config.savedDictationsHotkey,
+                                                        config.nextPipeHotkey]) {
             config.handsFreeHotkey = ""
         }
         if user["savedDictationsHotkey"] == nil,
-           Self.clashes(config.savedDictationsHotkey, with: [config.hotkey, config.transformHotkey, config.handsFreeHotkey]) {
+           Self.clashes(config.savedDictationsHotkey, with: [config.hotkey, config.transformHotkey, config.handsFreeHotkey,
+                                                             config.nextPipeHotkey]) {
             config.savedDictationsHotkey = ""
+        }
+        if user["nextPipeHotkey"] == nil,
+           Self.clashes(config.nextPipeHotkey, with: [config.hotkey, config.transformHotkey, config.handsFreeHotkey,
+                                                      config.savedDictationsHotkey]) {
+            config.nextPipeHotkey = ""
         }
         return config
     }
