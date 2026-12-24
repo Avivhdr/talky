@@ -156,7 +156,7 @@ public struct HotkeyCapture {
 public enum PickerKey { case up, down, choose }
 
 /// A hotkey that fires once per tap: a clean tap of a lone modifier, or a chord when its key comes up.
-/// The transform, hands-free, saved-dictations and next-pipe hotkeys work this way.
+/// The transform, hands-free, saved-dictations, next-pipe and paste-last hotkeys work this way.
 struct TapHotkey {
     var spec: HotkeySpec?
     private var modifierDownAt: Date?
@@ -220,6 +220,8 @@ public protocol KeyMonitorDelegate: AnyObject {
     var canSelectNextPipe: Bool { get }
     /// A tap of the next-pipe hotkey while recording: select the next pipe on the pill.
     func nextPipeHotkeyFired()
+    /// A tap of the paste-last hotkey: paste the newest dictation as Whisper heard it, with no pipe.
+    func pasteLastHotkeyFired()
     func escapePressed()
     /// Return true to swallow the key so the digit doesn't reach the focused app.
     func digitPressed(_ n: Int) -> Bool
@@ -255,6 +257,10 @@ public final class KeyMonitor {
         get { nextPipeTap.spec }
         set { nextPipeTap.spec = newValue }
     }
+    public var pasteLastSpec: HotkeySpec? {
+        get { pasteLastTap.spec }
+        set { pasteLastTap.spec = newValue }
+    }
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -263,6 +269,7 @@ public final class KeyMonitor {
     private var handsFreeTap = TapHotkey()
     private var savedDictationsTap = TapHotkey()
     private var nextPipeTap = TapHotkey()
+    private var pasteLastTap = TapHotkey()
     private var swallowedKeyUps = Set<Int64>()
     private let ownPID = Int64(ProcessInfo.processInfo.processIdentifier)
 
@@ -308,6 +315,7 @@ public final class KeyMonitor {
         handsFreeTap.reset()
         savedDictationsTap.reset()
         nextPipeTap.reset()
+        pasteLastTap.reset()
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Bool {
@@ -342,6 +350,7 @@ public final class KeyMonitor {
             if handsFreeTap.flagsChanged(code: code, flags: flags) == true { async { $0.handsFreeHotkeyFired() } }
             if savedDictationsTap.flagsChanged(code: code, flags: flags) == true { async { $0.savedDictationsHotkeyFired() } }
             if nextPipeTap.flagsChanged(code: code, flags: flags) == true { async { $0.nextPipeHotkeyFired() } }
+            if pasteLastTap.flagsChanged(code: code, flags: flags) == true { async { $0.pasteLastHotkeyFired() } }
             return false
 
         case .keyDown:
@@ -351,6 +360,7 @@ public final class KeyMonitor {
             let isHandsFreeChord = handsFreeTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
             let isSavedChord = savedDictationsTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
             var isNextPipeChord = nextPipeTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
+            let isPasteLastChord = pasteLastTap.keyDown(code: code, flags: flags, isRepeat: isRepeat)
             // The next-pipe chord is Talky's only while it can select a pipe. Else the chord and its key-up reach the app.
             if isNextPipeChord, !delegate.canSelectNextPipe {
                 nextPipeTap.reset()
@@ -363,7 +373,7 @@ public final class KeyMonitor {
                 }
                 return true
             }
-            if isTransformChord || isHandsFreeChord || isSavedChord || isNextPipeChord { return true }
+            if isTransformChord || isHandsFreeChord || isSavedChord || isNextPipeChord || isPasteLastChord { return true }
             if code == Self.escapeCode {
                 async { $0.escapePressed() }
                 return false
@@ -411,6 +421,10 @@ public final class KeyMonitor {
             }
             if let fired = nextPipeTap.keyUp(code: code) {
                 if fired { async { $0.nextPipeHotkeyFired() } }
+                return true
+            }
+            if let fired = pasteLastTap.keyUp(code: code) {
+                if fired { async { $0.pasteLastHotkeyFired() } }
                 return true
             }
             return false

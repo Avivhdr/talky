@@ -401,7 +401,7 @@ struct OnboardingView: View {
                     hint(["fn", "fn"], "Tap twice for hands-free")
                     hint(["esc"], "Cancel")
                 }
-                if hasKey { hint(["1–9"], "Pick a pipe while you talk. 0 types it raw.") }
+                if hasKey { hint(["1–9"], "Pick a pipe while you talk. Raw types what you said.") }
             }
         }
     }

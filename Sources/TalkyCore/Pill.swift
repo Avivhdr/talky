@@ -19,7 +19,8 @@ public final class PillModel: ObservableObject {
     @Published var level: Float = 0
     @Published var elapsed: TimeInterval = 0
     @Published var remaining: TimeInterval?
-    @Published var pipes: [TextPipe] = []
+    /// The pipes and Raw, in the user's order, with their number keys.
+    @Published var slots: [PipeSlot] = []
     @Published var selectedPipeId: String?
     @Published var showPipes = true
     @Published var selectionPreview = ""
@@ -181,7 +182,7 @@ struct PillRootView: View {
             case .recording:
                 HStack(alignment: .center, spacing: 8) {
                     RecordingPill(model: model)
-                    if model.showPipes && !model.isInstruction && !model.pipes.isEmpty {
+                    if model.showPipes && !model.isInstruction && model.slots.contains(where: { !$0.isRaw }) {
                         PipeChips(model: model)
                     }
                 }
@@ -352,12 +353,11 @@ struct PipeChips: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(Array(model.pipes.prefix(9).enumerated()), id: \.element.id) { i, pipe in
-                chip(number: i + 1, name: pipe.name, selected: model.selectedPipeId == pipe.id) {
-                    model.onSelectPipe(pipe.id)
+            ForEach(model.slots) { slot in
+                chip(number: slot.key, name: slot.name, selected: model.selectedPipeId == slot.pipe?.id) {
+                    model.onSelectPipe(slot.pipe?.id)
                 }
             }
-            chip(number: 0, name: "Raw", selected: model.selectedPipeId == nil) { model.onSelectPipe(nil) }
         }
         .padding(4)
         .talkyGlass(Capsule(), tint: pillTint, veil: pillVeil)
@@ -406,9 +406,12 @@ struct PickerCard: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 6)
-            let pipes = Array(model.pipes.prefix(9))
-            ForEach(Array(pipes.enumerated()), id: \.element.id) { i, pipe in
-                PickerRow(model: model, index: i, key: "\(i + 1)", title: pipe.name, icon: nil) { model.onPickPipe(pipe) }
+            // The same number keys as on the pill. Raw does nothing to a selection, so it isn't here.
+            let pipes = model.slots.filter { !$0.isRaw }
+            ForEach(Array(pipes.enumerated()), id: \.element.id) { i, slot in
+                PickerRow(model: model, index: i, key: "\(slot.key)", title: slot.name, icon: nil) {
+                    if let pipe = slot.pipe { model.onPickPipe(pipe) }
+                }
             }
             Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 4)
             PickerRow(model: model, index: pipes.count, key: model.hotkeyLabel, title: "Speak an instruction", icon: "mic.fill",

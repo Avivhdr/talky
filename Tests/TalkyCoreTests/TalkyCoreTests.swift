@@ -203,6 +203,19 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(off.nextPipeHotkey, "")
     }
 
+    func testPasteLastHotkeyDefault() throws {
+        XCTAssertEqual(try Config.decode(merging: Data("{}".utf8)).pasteLastHotkey, "left_option")
+        // An older file that already uses left ⌥ for another hotkey gets no paste-last hotkey.
+        let clash = try Config.decode(merging: Data(#"{"transformHotkey": "left_option"}"#.utf8))
+        XCTAssertEqual(clash.pasteLastHotkey, "")
+        XCTAssertEqual(clash.transformHotkey, "left_option")
+        // A choice the user made stays.
+        let off = try Config.decode(merging: Data(#"{"pasteLastHotkey": ""}"#.utf8))
+        XCTAssertEqual(off.pasteLastHotkey, "")
+        let chord = try Config.decode(merging: Data(#"{"pasteLastHotkey": "ctrl+opt+v"}"#.utf8))
+        XCTAssertEqual(chord.pasteLastHotkey, "ctrl+opt+v")
+    }
+
     func testKeyCheckVerdicts() {
         XCTAssertEqual(KeyCheck.interpret(status: 200, body: Data()), .works)
         if case .rejected = KeyCheck.interpret(status: 401, body: Data()) {} else { XCTFail("401 rejects the key") }
@@ -447,6 +460,20 @@ final class FittingTextHeightTests: XCTestCase {
 
 @MainActor
 final class SnippetStoreTests: XCTestCase {
+    func testLastTranscriptIsTheNewestDictationBeforeItsPipe() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SnippetStore(fileURL: dir.appendingPathComponent("snippets.json"),
+                                 audioDirectory: dir.appendingPathComponent("snippets"))
+        XCTAssertNil(store.lastTranscript)
+        store.record(kind: .dictation, original: "first one", pipeName: "Clean", piped: "First one.")
+        store.record(kind: .dictation, original: "um send the numbers", pipeName: "Agent instruction", piped: "Goal: send the numbers.")
+        XCTAssertEqual(store.lastTranscript, "um send the numbers")
+        // A spoken instruction is not a dictation.
+        store.record(kind: .instruction, original: "make this shorter", pipeName: nil, piped: "Short.")
+        XCTAssertEqual(store.lastTranscript, "um send the numbers")
+    }
+
     func testBlankTranscriptIsNotStored() {
         XCTAssertNil(SnippetStore.make(kind: .dictation, original: " \n ", pipeName: "Clean", piped: "Hi"))
     }
@@ -628,6 +655,95 @@ final class ModelListTests: XCTestCase {
         XCTAssertEqual(page.ids, ["claude-haiku-5-5", "claude-opus-5-5"])
         XCTAssertEqual(page.next, "claude-opus-5-5")
         XCTAssertNil(ModelList.parse(Data("{}".utf8)))
+    }
+}
+
+final class PipeOrderTests: XCTestCase {
+    let pipes = DefaultPipes.all
+
+    func testRawComesLastByDefault() {
+        let slots = PipeOrder.slots(pipes, rawIndex: nil)
+        XCTAssertEqual(slots.map(\.name), ["Clean", "Formal", "Agent instruction", "Raw"])
+        XCTAssertEqual(slots.map(\.key), [1, 2, 3, 4])
+    }
+
+    func testRawCanComeFirst() {
+        let slots = PipeOrder.slots(pipes, rawIndex: 0)
+        XCTAssertEqual(slots.map(\.name), ["Raw", "Clean", "Formal", "Agent instruction"])
+        XCTAssertEqual(slots.map(\.key), [1, 2, 3, 4])
+        XCTAssertTrue(slots[0].isRaw)
+    }
+
+    func testAnIndexPastTheEndPutsRawLast() {
+        XCTAssertEqual(PipeOrder.slots(pipes, rawIndex: 40).last?.name, "Raw")
+        XCTAssertEqual(PipeOrder.slots(pipes, rawIndex: -3).first?.name, "Raw")
+    }
+
+    func testWithNoPipesRawIsAlone() {
+        let slots = PipeOrder.slots([], rawIndex: nil)
+        XCTAssertEqual(slots.map(\.name), ["Raw"])
+        XCTAssertEqual(slots.map(\.key), [1])
+    }
+
+    func testRawPastTheNinthPlaceStaysOnThePillWithKeyZero() {
+        let many = (1...12).map { TextPipe(id: "p\($0)", name: "P\($0)", prompt: "x") }
+        let slots = PipeOrder.slots(many, rawIndex: nil)
+        XCTAssertEqual(slots.count, 10)
+        XCTAssertEqual(slots.prefix(9).map(\.key), Array(1...9))
+        XCTAssertEqual(slots.last?.name, "Raw")
+        XCTAssertEqual(slots.last?.key, 0)
+    }
+
+    func testRawInTheLastPlaceIsStoredAsNil() {
+        XCTAssertNil(PipeStore.normalized(3, count: 3))
+        XCTAssertNil(PipeStore.normalized(nil, count: 3))
+        XCTAssertEqual(PipeStore.normalized(2, count: 3), 2)
+        XCTAssertEqual(PipeStore.normalized(-1, count: 3), 0)
+    }
+
+    func testOldFilesWithoutRawIndexStillDecode() throws {
+        let data = Data(#"{"defaultPipe": "clean", "pipes": [{"id": "clean", "name": "Clean", "prompt": "x"}]}"#.utf8)
+        let file = try JSONDecoder().decode(PipesFile.self, from: data)
+        XCTAssertNil(file.rawIndex)
+    }
+
+    @MainActor
+    func testMovingRawAndPipes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        setenv("TALKY_CONFIG_DIR", dir.path, 1)
+        defer { unsetenv("TALKY_CONFIG_DIR"); try? FileManager.default.removeItem(at: dir) }
+        let store = PipeStore()
+        XCTAssertNil(store.rawIndex)
+        func names() -> [String] { store.slots.map(\.name) }
+
+        store.move(id: nil, by: -1)
+        XCTAssertEqual(names(), ["Clean", "Formal", "Raw", "Agent instruction"])
+        store.move(id: nil, by: -2)
+        XCTAssertEqual(names(), ["Raw", "Clean", "Formal", "Agent instruction"])
+        store.move(id: nil, by: -1)
+        XCTAssertEqual(names(), ["Raw", "Clean", "Formal", "Agent instruction"], "Raw can't go above the first place")
+        // A pipe moved past Raw changes places with it.
+        store.move(id: "clean", by: -1)
+        XCTAssertEqual(names(), ["Clean", "Raw", "Formal", "Agent instruction"])
+        store.move(id: "formal", by: 1)
+        XCTAssertEqual(names(), ["Clean", "Raw", "Agent instruction", "Formal"])
+
+        // A new pipe goes last, after Raw when Raw has a place.
+        store.add()
+        XCTAssertEqual(names(), ["Clean", "Raw", "Agent instruction", "Formal", "New pipe"])
+        // A pipe deleted above Raw keeps Raw in its place among the others.
+        store.delete(id: "clean")
+        XCTAssertEqual(names(), ["Raw", "Agent instruction", "Formal", "New pipe"])
+
+        // The order is saved, and comes back on load.
+        let again = PipeStore()
+        XCTAssertEqual(again.slots.map(\.name), ["Raw", "Agent instruction", "Formal", "New pipe"])
+        XCTAssertEqual(again.rawIndex, 0)
+
+        // Raw moved back to the end is stored as last.
+        store.move(id: nil, by: 3)
+        XCTAssertNil(store.rawIndex)
+        XCTAssertEqual(names().last, "Raw")
     }
 }
 

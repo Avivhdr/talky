@@ -83,6 +83,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         keyMonitor.handsFreeSpec = HotkeySpec.parse(config.handsFreeHotkey)
         keyMonitor.savedDictationsSpec = HotkeySpec.parse(config.savedDictationsHotkey)
         keyMonitor.nextPipeSpec = HotkeySpec.parse(config.nextPipeHotkey)
+        keyMonitor.pasteLastSpec = HotkeySpec.parse(config.pasteLastHotkey)
         keyMonitor.resetState()
         SpeechModel.shared.use(config.transcription.model)
         SpeechModel.shared.refresh()
@@ -195,6 +196,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         addAction(menu, "Settings…", #selector(openSettings), ",")
         addAction(menu, "Saved Dictations…", #selector(openSavedDictations), "")
+        let copyLast = NSMenuItem(title: "Copy Last Dictation as Raw", action: #selector(copyLastTranscript), keyEquivalent: "")
+        copyLast.target = self
+        if let text = snippetStore.lastTranscript {
+            copyLast.toolTip = text.count > 200 ? String(text.prefix(200)) + "…" : text
+        } else {
+            // A menu item with no action is grayed out.
+            copyLast.action = nil
+        }
+        menu.addItem(copyLast)
         addAction(menu, "Check for Updates…", #selector(checkForUpdates), "")
         menu.addItem(.separator())
         addAction(menu, "Quit Talky", #selector(quit), "q")
@@ -215,6 +225,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     @objc private func toggleEnabled() { configStore.config.enabled.toggle() }
     @objc private func openSettings() { settings.show() }
     @objc private func openSavedDictations() { settings.show(tab: .savedDictations) }
+    /// What the user said in the newest dictation, before any pipe, for when the wrong pipe ran.
+    @objc private func copyLastTranscript() {
+        guard let text = snippetStore.lastTranscript else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
     @objc private func downloadSpeechModel() { SpeechModel.shared.download() }
     @objc private func checkForUpdates() { Updater.shared.checkNow() }
     @objc private func quit() { NSApp.terminate(nil) }

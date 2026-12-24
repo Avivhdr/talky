@@ -129,6 +129,11 @@ public final class SnippetStore: ObservableObject {
         }
     }
 
+    /// What the user said in the newest dictation, before any pipe. Spoken instructions don't count.
+    var lastTranscript: String? {
+        snippets.first { $0.kind == .dictation }?.original
+    }
+
     func waitForAudioWrites() async {
         let tasks = Array(audioWrites.values)
         for task in tasks { await task.value }

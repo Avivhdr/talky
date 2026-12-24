@@ -104,9 +104,11 @@ public struct Config: Codable, Equatable {
     public var handsFreeHotkey = "right_command"
     /// Tap to open Saved dictations in Settings. "" turns it off. It does not record.
     public var savedDictationsHotkey = "right_control"
-    /// Tap while recording to select the next pipe on the pill, then Raw, then the first pipe again.
+    /// Tap while recording to select the next chip on the pill, in the order set on the Pipes page, then the first again.
     /// It does nothing at other times. "" turns it off.
     public var nextPipeHotkey = "left_control"
+    /// Tap to paste the newest dictation as Whisper heard it, with no pipe. "" turns it off.
+    public var pasteLastHotkey = "left_option"
     public var showPipesInPill = true
     public var transcription = Transcription()
     public var llm = LLM()
@@ -169,23 +171,20 @@ public struct Config: Codable, Equatable {
             config.clipboard.copyResult = .whenNotPasted
         }
         // A file from before a tap hotkey may already use that hotkey's default. Leave the new key off then.
-        if user["handsFreeHotkey"] == nil,
-           Self.clashes(config.handsFreeHotkey, with: [config.hotkey, config.transformHotkey, config.savedDictationsHotkey,
-                                                        config.nextPipeHotkey]) {
-            config.handsFreeHotkey = ""
-        }
-        if user["savedDictationsHotkey"] == nil,
-           Self.clashes(config.savedDictationsHotkey, with: [config.hotkey, config.transformHotkey, config.handsFreeHotkey,
-                                                             config.nextPipeHotkey]) {
-            config.savedDictationsHotkey = ""
-        }
-        if user["nextPipeHotkey"] == nil,
-           Self.clashes(config.nextPipeHotkey, with: [config.hotkey, config.transformHotkey, config.handsFreeHotkey,
-                                                      config.savedDictationsHotkey]) {
-            config.nextPipeHotkey = ""
+        for (name, key) in Self.tapHotkeys where user[name] == nil {
+            let others = Self.allHotkeys.filter { $0 != key }.map { config[keyPath: $0] }
+            if Self.clashes(config[keyPath: key], with: others) { config[keyPath: key] = "" }
         }
         return config
     }
+
+    /// The tap hotkeys that came after the first version, in the order they came, by their name in config.json.
+    private static let tapHotkeys: [(String, WritableKeyPath<Config, String>)] = [
+        ("handsFreeHotkey", \.handsFreeHotkey), ("savedDictationsHotkey", \.savedDictationsHotkey),
+        ("nextPipeHotkey", \.nextPipeHotkey), ("pasteLastHotkey", \.pasteLastHotkey),
+    ]
+    private static let allHotkeys: [WritableKeyPath<Config, String>] =
+        [\.hotkey, \.transformHotkey] + tapHotkeys.map(\.1)
 
     /// True when `key` is a real hotkey and one of `others` is the same key.
     private static func clashes(_ key: String, with others: [String]) -> Bool {

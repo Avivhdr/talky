@@ -16,8 +16,9 @@ No accounts and no telemetry. Talky is free and open source, under the [MIT Lice
 | Hold `fn` | Records while held. On release it transcribes, runs the default pipe, and pastes. |
 | Tap right `⌘` | Hands-free recording. Tap right `⌘` again (or click the stop button on the pill) to finish. Stops by itself after 5 minutes. Set this key, or turn it off, in Settings. |
 | Double-tap `fn` | Hands-free recording too. Tap `fn` once more to finish. |
-| `1`-`9` while recording | Picks which pipe to run on this dictation. `0` pastes the raw transcript. You can also click the chips next to the pill. |
-| Tap left `⌃` while recording | Selects the next pipe on the pill, then Raw, then the first pipe again. You do not have to find a number key. Change this key, or turn it off, in Settings. |
+| `1`-`9` while recording | Picks which pipe to run on this dictation, or Raw, which pastes the transcript with no pipe. The numbers follow the order on the Pipes page in Settings, and Raw has a place in that order too. `0` always picks Raw. You can also click the chips next to the pill. |
+| Tap left `⌃` while recording | Selects the next chip on the pill, in the order of the chips, then the first one again. You do not have to find a number key. Change this key, or turn it off, in Settings. |
+| Tap left `⌥` | Pastes your last dictation again as Raw: what you said, with no pipe. Use it after the wrong pipe ran. Change this key, or turn it off, in Settings. |
 | Tap right `⌃` | Opens Saved dictations in Settings. Change this key, or turn it off, in Settings. |
 | Select text, tap right `⌥` | Opens the transform picker. Press a number, use `↑` `↓` and Return, or click a pipe to rewrite the selection in place. |
 | Select text, tap right `⌥`, then hold `fn` | Dictate your own instruction ("make this friendlier", "translate to Spanish") and it gets applied to the selection. Or pick "Speak an instruction" in the picker: it records hands-free until you tap `fn`, press Return or click stop. Esc cancels. |
@@ -25,7 +26,7 @@ No accounts and no telemetry. Talky is free and open source, under the [MIT Lice
 
 The pill at the bottom of the screen you are typing on shows that the mic is live, which mode you're in (Listening, Hands-free, Instruction), the input level and elapsed time.
 
-Every dictation is kept in Settings, under Saved dictations. Tap right `⌃`, or choose Saved Dictations in the menu bar menu, to open that page. You can change the key in Settings, under General. Each row has the recording, the words, and, when a pipe ran, what the pipe wrote. Copy the text from there if the cursor was not in a text field.
+Every dictation is kept in Settings, under Saved dictations. Tap right `⌃`, or choose Saved Dictations in the menu bar menu, to open that page. You can change the key in Settings, under General. Each row has the recording, the words, and, when a pipe ran, what the pipe wrote. Copy the text from there if the cursor was not in a text field. For the newest dictation there is a shorter way: choose Copy Last Dictation as Raw in the menu bar menu, or tap left `⌥` to paste it. Both give what you said, before any pipe.
 
 Talky pastes through the clipboard. Settings, General, Copy to clipboard decides what stays there afterwards. Always (the default) leaves the result on the clipboard. Only if not pasted puts back what you had copied when the app took the paste, and leaves the result when nothing did, so you can paste it by hand. Talky knows because the app reads the text from the clipboard only when it pastes, so this works in every app. Talky keeps the latest 200. The sound and the text stay on your Mac.
 
@@ -98,7 +99,7 @@ Everything except the Anthropic API key lives in `~/.config/talky/`. The key is 
 
 ```
 config.json     settings, including hotkeys (created with defaults on first launch)
-pipes.json      your pipes and which one is the default
+pipes.json      your pipes, which one is the default, and where Raw sits in the order
 snippets.json   the text of each dictation (newest 200)
 snippets/       the recordings, as wav files
 models/         the Whisper speech model (Talky downloads it)
@@ -114,6 +115,7 @@ Talky watches the folder, so saving `config.json`, `pipes.json` or `snippets.jso
   "handsFreeHotkey": "right_command", // tap to start hands-free, tap again to stop. "" turns it off
   "savedDictationsHotkey": "right_control", // tap to open Saved dictations. "" turns it off
   "nextPipeHotkey": "left_control",   // tap while recording to select the next pipe. "" turns it off
+  "pasteLastHotkey": "left_option",   // tap to paste the last dictation as Raw, with no pipe. "" turns it off
   "showPipesInPill": true,
   "transcription": {
     "model": "large-v3-turbo-q5_0",   // any whisper.cpp model name, or /abs/path/model.bin
@@ -141,7 +143,7 @@ Talky watches the folder, so saving `config.json`, `pipes.json` or `snippets.jso
 
 ### Hotkey names
 
-The easiest way to change a hotkey is in Settings, General. Click the Dictate, Hands-free, Saved dictations or Transform selected text field and press the new keys: tap one modifier key by itself (`fn`, right `⌥`), or press a key with `⌃`, `⌥` or `⌘` (`⌃⌥Space`). Esc cancels. The menu beside each field has suggestions, and None. Talky refuses a plain key or a `⇧`-only chord, because that key would stop typing in every app, and it refuses a key that another hotkey already uses. Click X on a field, or choose None, to turn that shortcut off. You can set one again later. An empty string in `config.json` does the same.
+The easiest way to change a hotkey is in Settings, General. Click the Dictate, Hands-free, Next pipe, Paste last as Raw, Saved dictations or Transform selected text field and press the new keys: tap one modifier key by itself (`fn`, right `⌥`), or press a key with `⌃`, `⌥` or `⌘` (`⌃⌥Space`). Esc cancels. The menu beside each field has suggestions, and None. Talky refuses a plain key or a `⇧`-only chord, because that key would stop typing in every app, and it refuses a key that another hotkey already uses. Click X on a field, or choose None, to turn that shortcut off. You can set one again later. An empty string in `config.json` does the same.
 
 In `config.json`, a hotkey is either a single modifier or a chord.
 
@@ -170,7 +172,7 @@ A pipe is a named prompt that transforms text. Talky ships with three:
 - **Formal.** Work-email prose.
 - **Agent instruction.** Turns what you said into a clear instruction for an AI assistant, with short sections (Goal, Context, Requirements, Expected output) when the request needs them.
 
-Settings, then Pipes is the one place to edit and test them. Each pipe is a card: its name and prompt on the left, and on the right its output for the test text at the top of the screen. Press Run all pipes (⌘↩) and every pipe runs at once, with its latency shown on the card. Change a prompt and the card flags the old output as stale until you run again. The same screen adds, deletes, reorders (order sets the number key) and picks the default. "Use raw transcript by default" turns cleanup off unless you pick a pipe in the pill.
+Settings, then Pipes is the one place to edit and test them. Each pipe is a card: its name and prompt on the left, and on the right its output for the test text at the top of the screen. Press Run all pipes (⌘↩) and every pipe runs at once, with its latency shown on the card. Change a prompt and the card flags the old output as stale until you run again. The same screen adds, deletes, reorders (order sets the number key) and picks the default. Raw is in the list too, in its place in the order. It has nothing to edit, but you can move it, for example to the top so that it is `1`, and you can make it the default, which turns cleanup off unless you pick a pipe in the pill. With no pipes, Raw is the only row. `pipes.json` keeps its place as `rawIndex` (absent means last).
 
 Every pipe runs inside a fixed wrapper prompt that tells Claude to return only the transformed text and to treat the input as material, not as instructions. Dictating "can you write me a poem" pastes that sentence, cleaned up, instead of a poem.
 

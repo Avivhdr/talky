@@ -362,8 +362,8 @@ A numbered radio row inside one glass capsule.
 - **Style:** a light glass capsule (56px tall on the web with 6px inner padding and 4px gaps; 4pt padding and 2pt gaps in the app) holding chips 44px tall (30pt in the app): the number badge first, then the name. Unselected chips are clear with Secondary Ink labels (85% in the app); hover adds white 8%.
 - **Selected:** a Chip White fill with a Midnight Navy label, and the number badge turns Selection Blue. The change takes 0.25s ease-out on the web. In the app the white fill glides to the new chip on a spring (0.4s response, 0.82 damping).
 - **Clickable chips (app):** where the chips are buttons, hover adds white 14% and the pointer becomes the link hand.
-- **Number badge:** a 26px circle on the web (18pt in the app, 20-24pt in the picker and Settings) with bold tabular numerals on Badge Glass. Order is 1-9, then 0 for Raw. On plain native backgrounds (Settings pipe rows) the unselected badge uses the primary label color at 10%.
-- **Keyboard:** a radio group; arrow keys move the selection; in the web demo, 1-3 and 0 pick a pipe while the user holds.
+- **Number badge:** a 26px circle on the web (18pt in the app, 20-24pt in the picker and Settings) with bold tabular numerals on Badge Glass. The number is the place in the order the user sets on the Pipes page, 1-9. Raw is in that order too, last by default; past the ninth place it shows 0. The key 0 always picks Raw. On plain native backgrounds (Settings pipe rows) the unselected badge uses the primary label color at 10%.
+- **Keyboard:** a radio group; arrow keys move the selection; in the web demo, 1-4 pick a pipe while the user holds (Raw is 4), and 0 also picks Raw.
 
 ### Cards / Containers
 - **Deep panels (web):** deep glass, 24px radius, 28px × 30px padding. Key lists use 8px × 32px padding with 22px rows and hairline dividers.
@@ -371,6 +371,7 @@ A numbered radio row inside one glass capsule.
 - **Glass panels (onboarding):** glass in an 18pt rounded rectangle with a black 15% tint and 16-18pt padding.
 - **Settings group:** a headline title, then a 14pt rounded panel on the system control background with a primary-color 8% stroke, 16pt side padding and system dividers between rows, and an optional caption under it. A row is a label on the left and its control on the right, at least 30pt tall with 8pt vertical padding.
 - **Pipe row (Settings):** the same 14pt panel with 16pt padding: the editor on the left, its output on the right, 18pt apart. The default pipe swaps its stroke for a 1.5pt Selection Blue ring at 60%.
+- **Raw row (Settings):** Raw sits in the pipe list in its place in the order, in the same panel: the number badge, "Raw" in the name style, Default or "Make default", and Move up and Move down. It has no delete, no prompt and no output; one secondary line says that it types what you said, with no pipe, and needs no key. With no pipes, it is the only row.
 - **Describe a pipe (Settings sheet):** opened by "Describe a pipe…" beside "New pipe". A 22pt bold title, a secondary line, the description editor and a Selection Blue "Write 4 pipes" button (⌘↩). Then the sample text editor with "Run again", and the four versions in a two-column grid, 12pt apart, each in the pipe-row panel: the name, a secondary line on how it differs, its output, the prompt under a disclosure, and a Selection Blue "Use this pipe" button that adds it and closes the sheet.
 
 ### Inputs / Fields

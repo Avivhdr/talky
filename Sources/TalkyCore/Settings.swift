@@ -125,6 +125,7 @@ struct GeneralTab: View {
     static let handsFreeHotkeys = ["right_command", "right_option", "right_control", "ctrl+opt+h", "f15"]
     static let savedDictationsHotkeys = ["right_control", "right_option", "right_command", "ctrl+opt+s", "f16"]
     static let nextPipeHotkeys = ["left_control", "left_option", "right_shift", "ctrl+opt+n", "f17"]
+    static let pasteLastHotkeys = ["left_option", "left_command", "right_shift", "ctrl+opt+v", "f18"]
     static let languages = [("auto", "Detect automatically"), ("en", "English"), ("he", "Hebrew"), ("es", "Spanish"),
                             ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"),
                             ("ru", "Russian"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese")]
@@ -146,6 +147,7 @@ struct GeneralTab: View {
                 SettingsGroup("Dictation", footer: "Dictate: hold to talk, let go to type. Hands-free: tap to start, "
                                   + "tap again to stop. Tapping the Dictate key twice also starts hands-free. "
                                   + "Next pipe: tap while you record to select the next pipe on the pill. "
+                                  + "Paste last as Raw: tap to type your last dictation as you said it, with no pipe. "
                                   + "Saved dictations: tap to open that page. Click X, or choose None, to turn a shortcut off. "
                                   + "Copy to clipboard, Only if not pasted: when the app takes the paste, Talky "
                                   + "puts back what you had copied.") {
@@ -162,6 +164,11 @@ struct GeneralTab: View {
                     SettingsRow("Next pipe") {
                         HotkeyField(title: "Next pipe", hotkey: $store.config.nextPipeHotkey, suggestions: Self.nextPipeHotkeys,
                                     others: hotkeys(except: \.nextPipeHotkey))
+                    }
+                    Divider()
+                    SettingsRow("Paste last as Raw") {
+                        HotkeyField(title: "Paste last as Raw", hotkey: $store.config.pasteLastHotkey,
+                                    suggestions: Self.pasteLastHotkeys, others: hotkeys(except: \.pasteLastHotkey))
                     }
                     Divider()
                     SettingsRow("Saved dictations") {
@@ -312,6 +319,7 @@ struct GeneralTab: View {
     func hotkeys(except own: KeyPath<Config, String>) -> [HotkeyField.Other] {
         let all: [(KeyPath<Config, String>, String)] = [(\.hotkey, "Dictate"), (\.handsFreeHotkey, "Hands-free"),
                                                         (\.nextPipeHotkey, "Next pipe"),
+                                                        (\.pasteLastHotkey, "Paste last as Raw"),
                                                         (\.savedDictationsHotkey, "Saved dictations"),
                                                         (\.transformHotkey, "Transform selected text")]
         return all.filter { $0.0 != own }.map { HotkeyField.Other(title: $0.1, hotkey: store.config[keyPath: $0.0]) }
@@ -628,16 +636,24 @@ struct PipesTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsHero(title: "Pipes",
-                         subtitle: "Press a number while you talk to pick a pipe. 0 is always the raw transcript.") {
-                PillPreview(label: HotkeySpec.holdLabel(config.config.hotkey), pipes: store.pipes, selectedId: store.defaultPipeId)
+                         subtitle: "Press a number while you talk to pick a pipe. Raw types what you said, with no pipe. 0 also picks Raw.") {
+                PillPreview(label: HotkeySpec.holdLabel(config.config.hotkey), pipes: store.pipes, selectedId: store.defaultPipeId,
+                            rawIndex: store.rawIndex)
             }
             testInput
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(Array(store.pipes.enumerated()), id: \.element.id) { index, pipe in
-                            PipeRow(store: store, index: index, pipeId: pipe.id, result: results[pipe.id])
-                                .id(pipe.id)
+                        // The pipes and Raw in the order of the pill. Raw moves like a pipe, so it can come first.
+                        let ordered = store.ordered
+                        ForEach(Array(ordered.enumerated()), id: \.element?.id) { place, pipe in
+                            if let pipe {
+                                PipeRow(store: store, index: store.pipes.firstIndex { $0.id == pipe.id } ?? 0, place: place,
+                                        pipeId: pipe.id, result: results[pipe.id])
+                                    .id(pipe.id)
+                            } else {
+                                RawRow(store: store, place: place).id(PipeSlot.rawId)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -652,8 +668,6 @@ struct PipesTab: View {
                     .disabled(!hasKey)
                     .help(hasKey ? "Say what you want. Claude writes 4 versions to compare."
                                  : "Needs an Anthropic API key. Add one in General.")
-                Button("Use raw transcript by default") { store.defaultPipeId = nil }
-                    .disabled(store.defaultPipeId == nil)
                 Spacer()
                 Text("Order sets the number key in the pill and the transform picker.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -729,10 +743,79 @@ struct PipesTab: View {
     }
 }
 
+/// Raw: no pipe runs, and Talky types what Whisper heard. It has nothing to edit, but it has a place
+/// in the order, so its number key can be any one, and it can be the default.
+struct RawRow: View {
+    @ObservedObject var store: PipeStore
+    /// The place in the order, from 0.
+    let place: Int
+
+    var isDefault: Bool { store.defaultPipeId == nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                KeyBadge(text: place < 9 ? "\(place + 1)" : "0", selected: isDefault, size: 24, onGlass: false)
+                Text("Raw").font(.title3.weight(.semibold))
+                Spacer()
+                DefaultMark(isDefault: isDefault) { store.defaultPipeId = nil }
+                OrderButtons(store: store, id: nil, place: place)
+            }
+            Text("Types what you said, as Whisper heard it. No pipe runs, and it needs no API key. "
+                 + "Move it up to give it a lower number key.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(isDefault ? 0 : 0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.select.opacity(isDefault ? 0.6 : 0), lineWidth: 1.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Raw, key \(place < 9 ? place + 1 : 0)")
+    }
+}
+
+/// "Default" on the default pipe, else a "Make default" link.
+struct DefaultMark: View {
+    let isDefault: Bool
+    let makeDefault: () -> Void
+
+    var body: some View {
+        if isDefault {
+            Text("Default").font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.select)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(Theme.select.opacity(0.14)))
+        } else {
+            Button("Make default", action: makeDefault)
+                .buttonStyle(.link).font(.caption)
+        }
+    }
+}
+
+/// Move up and Move down for a pipe, or for Raw when `id` is nil.
+struct OrderButtons: View {
+    @ObservedObject var store: PipeStore
+    let id: String?
+    let place: Int
+
+    var body: some View {
+        Group {
+            Button { store.move(id: id, by: -1) } label: { Image(systemName: "arrow.up") }
+                .disabled(place == 0).help("Move up")
+            Button { store.move(id: id, by: 1) } label: { Image(systemName: "arrow.down") }
+                .disabled(place >= store.pipes.count).help("Move down")
+        }
+        .buttonStyle(.borderless)
+    }
+}
+
 /// One pipe: editable name and prompt on the left, its output for the test text on the right.
 struct PipeRow: View {
     @ObservedObject var store: PipeStore
     let index: Int
+    /// The place in the order of the pill, from 0. Raw can come before this pipe, so it can differ from `index`.
+    let place: Int
     let pipeId: String
     let result: TestResult?
 
@@ -755,29 +838,16 @@ struct PipeRow: View {
     var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                KeyBadge(text: index < 9 ? "\(index + 1)" : "–", selected: isDefault, size: 24, onGlass: false)
+                KeyBadge(text: place < 9 ? "\(place + 1)" : "–", selected: isDefault, size: 24, onGlass: false)
                 TextField("Name", text: pipe.name)
                     .textFieldStyle(.plain)
                     .font(.title3.weight(.semibold))
                 Spacer()
-                if isDefault {
-                    Text("Default").font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.select)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(Theme.select.opacity(0.14)))
-                } else {
-                    Button("Make default") { store.defaultPipeId = pipeId }
-                        .buttonStyle(.link).font(.caption)
-                }
-                Group {
-                    Button { store.move(id: pipeId, by: -1) } label: { Image(systemName: "arrow.up") }
-                        .disabled(index == 0).help("Move up")
-                    Button { store.move(id: pipeId, by: 1) } label: { Image(systemName: "arrow.down") }
-                        .disabled(index == store.pipes.count - 1).help("Move down")
-                    Button { store.delete(id: pipeId) } label: { Image(systemName: "trash") }
-                        .help("Delete pipe")
-                }
-                .buttonStyle(.borderless)
+                DefaultMark(isDefault: isDefault) { store.defaultPipeId = pipeId }
+                OrderButtons(store: store, id: pipeId, place: place)
+                Button { store.delete(id: pipeId) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+                    .help("Delete pipe")
             }
             // The field is only as tall as the prompt. It grows when the text grows, so every line stays visible.
             FittingTextEditor(text: pipe.prompt, label: "Prompt")

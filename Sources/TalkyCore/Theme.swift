@@ -170,7 +170,8 @@ struct PillPreview: View {
     var label: String?
     var pipes: [TextPipe]
     var selectedId: String?
-    var showsRaw = true
+    /// Where Raw sits among the pipes. nil puts it last.
+    var rawIndex: Int? = nil
     /// Makes the chips buttons, for an example the user can click through.
     var onSelect: ((String?) -> Void)? = nil
 
@@ -193,10 +194,9 @@ struct PillPreview: View {
 
                 if !pipes.isEmpty {
                     HStack(spacing: 2) {
-                        ForEach(Array(pipes.prefix(4).enumerated()), id: \.element.id) { i, pipe in
-                            chip("\(i + 1)", pipe.name, id: pipe.id)
+                        ForEach(previewSlots) { slot in
+                            chip("\(slot.key)", slot.name, id: slot.pipe?.id)
                         }
-                        if showsRaw { chip("0", "Raw", id: nil) }
                     }
                     .padding(4)
                     // The white selection glides to the new chip instead of blinking from one to the other.
@@ -210,6 +210,14 @@ struct PillPreview: View {
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: onSelect == nil ? .ignore : .contain)
         .accessibilityLabel("Preview of the Talky pill")
+    }
+
+    /// The first four places on the pill, and Raw when it sits further down.
+    private var previewSlots: [PipeSlot] {
+        let slots = PipeOrder.slots(pipes, rawIndex: rawIndex)
+        let shown = Array(slots.prefix(4))
+        guard !shown.contains(where: \.isRaw), let raw = slots.first(where: \.isRaw) else { return shown }
+        return shown + [raw]
     }
 
     @ViewBuilder

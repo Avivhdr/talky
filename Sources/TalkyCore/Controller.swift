@@ -8,7 +8,8 @@ import AppKit
 ///   short single tap         -> ignored (recording discarded)
 /// Hands-free hotkey: a tap starts a hands-free recording, the next tap stops and transcribes.
 /// Saved-dictations hotkey: a tap opens that Settings page. It does not record.
-/// Next-pipe hotkey: a tap while recording selects the next pipe on the pill, then Raw, then the first pipe.
+/// Next-pipe hotkey: a tap while recording selects the next place on the pill, in the order set on the Pipes page.
+/// Paste-last hotkey: a tap pastes the newest dictation as Whisper heard it, with no pipe.
 /// Transform hotkey with text selected opens the picker: pick a pipe (click or digit),
 /// or use the main hotkey to dictate an ad-hoc instruction.
 /// Esc cancels whatever is in flight and is never swallowed.
@@ -116,6 +117,16 @@ public final class Controller: KeyMonitorDelegate {
         onOpenSavedDictations?()
     }
 
+    /// Pastes what the user said in the newest dictation, with no pipe. Useful after the wrong pipe ran.
+    public func pasteLastHotkeyFired() {
+        guard phase == .idle else { return }
+        guard let text = snippetStore.lastTranscript else {
+            pill.flash("No dictation yet")
+            return
+        }
+        TextIO.insert(text, clipboard: config.clipboard)
+    }
+
     public func handsFreeHotkeyFired() {
         switch phase {
         case .recording:
@@ -193,22 +204,26 @@ public final class Controller: KeyMonitorDelegate {
 
     public func nextPipeHotkeyFired() {
         guard choosingPipe else { return }
-        // The same order as the chips on the pill: pipes 1 to 9, then Raw.
-        let choices: [String?] = pipeStore.pipes.prefix(9).map(\.id) + [nil]
+        // The same order as the chips on the pill.
+        let choices = pipeStore.slots.map(\.pipe?.id)
         let next = choices.firstIndex { $0 == sessionPipeId }.map { $0 + 1 } ?? 0
         selectSessionPipe(choices[next % choices.count])
     }
 
+    /// The pipes in the transform picker: the pipes on the pill, with the same number keys. Raw does nothing to a selection.
+    private var pickerSlots: [PipeSlot] { pipeStore.slots.filter { !$0.isRaw } }
+
     public func digitPressed(_ n: Int) -> Bool {
         switch phase {
         case .recording where choosingPipe:
+            // 0 selects Raw wherever it sits, as it did before Raw could move.
             if n == 0 { selectSessionPipe(nil); return true }
-            guard n <= min(9, pipeStore.pipes.count) else { return false }
-            selectSessionPipe(pipeStore.pipes[n - 1].id)
+            guard let slot = pipeStore.slots.first(where: { $0.key == n }) else { return false }
+            selectSessionPipe(slot.pipe?.id)
             return true
         case .picker:
-            guard n >= 1, n <= min(9, pipeStore.pipes.count) else { return false }
-            runPipeOnSelection(pipeStore.pipes[n - 1])
+            guard n >= 1, let pipe = pickerSlots.first(where: { $0.key == n })?.pipe else { return false }
+            runPipeOnSelection(pipe)
             return true
         default:
             return false
@@ -224,7 +239,7 @@ public final class Controller: KeyMonitorDelegate {
         }
         guard phase == .picker else { return false }
         let m = pill.model
-        let pipes = Array(pipeStore.pipes.prefix(9))
+        let pipes = pickerSlots.compactMap(\.pipe)
         let rows = pipes.count + 1 // the pipes, then "Speak an instruction"
         switch key {
         case .up: m.highlighted = (m.highlighted - 1 + rows) % rows
@@ -288,7 +303,7 @@ public final class Controller: KeyMonitorDelegate {
         m.level = 0
         m.elapsed = 0
         m.remaining = nil
-        m.pipes = pipeStore.pipes
+        m.slots = pipeStore.slots
         m.selectedPipeId = sessionPipeId
         m.showPipes = config.showPipesInPill && pipesAvailable
         pill.show(.recording)
@@ -429,7 +444,7 @@ public final class Controller: KeyMonitorDelegate {
         pickerSelection = selection
         phase = .picker
         let m = pill.model
-        m.pipes = pipeStore.pipes
+        m.slots = pipeStore.slots
         m.hotkeyLabel = HotkeySpec.label(config.hotkey)
         m.selectionPreview = selection.replacingOccurrences(of: "\n", with: " ")
         m.highlighted = 0
